@@ -1,5 +1,6 @@
 import { FetchError } from '@medusajs/js-sdk';
 import {
+  cancelDraftCheckout,
   createOrderCompletion,
   getOrderCompletionPresentation,
   OrderReconciliationRequired,
@@ -19,6 +20,73 @@ function createPendingMarker() {
     clear: jest.fn(async () => { pending = false; }),
   };
 }
+
+test('preserves the active cart until Medusa confirms cancellation', async () => {
+  const clear = jest.fn();
+  const deleteDraft = jest.fn(async () => {
+    expect(clear).not.toHaveBeenCalled();
+  });
+
+  await cancelDraftCheckout('draft-to-cancel', createPendingMarker(), deleteDraft, clear);
+
+  expect(deleteDraft).toHaveBeenCalledTimes(1);
+  expect(clear).toHaveBeenCalledTimes(1);
+});
+
+test('keeps the draft accessible for reconciliation if cancellation returns 404', async () => {
+  const marker = createPendingMarker();
+  const deleteDraft = jest.fn().mockRejectedValue(new FetchError('Draft order missing', 'Not Found', 404));
+  const clear = jest.fn();
+
+  await expect(cancelDraftCheckout('possibly-converted-draft', marker, deleteDraft, clear))
+    .rejects.toBeInstanceOf(OrderReconciliationRequired);
+
+  expect(clear).not.toHaveBeenCalled();
+  await expect(marker.isPending()).resolves.toBe(true);
+});
+
+test('keeps the draft available if cancellation fails temporarily', async () => {
+  const marker = createPendingMarker();
+  const failure = new FetchError('Try again later', 'Service Unavailable', 503);
+  const deleteDraft = jest.fn().mockRejectedValueOnce(failure).mockResolvedValueOnce(undefined);
+  const clear = jest.fn();
+
+  await expect(cancelDraftCheckout('retry-cancel-draft', marker, deleteDraft, clear)).rejects.toBe(failure);
+  expect(clear).not.toHaveBeenCalled();
+  await cancelDraftCheckout('retry-cancel-draft', marker, deleteDraft, clear);
+  expect(clear).toHaveBeenCalledTimes(1);
+});
+
+test.each([true, false])('keeps cancellation blocked with pending status %p or a storage error', async (hasMarker) => {
+  const marker = createPendingMarker();
+  if (hasMarker) await marker.markPending();
+  else marker.isPending.mockRejectedValueOnce(new Error('Recovery storage unavailable'));
+  const deleteDraft = jest.fn();
+  const clear = jest.fn();
+
+  await expect(cancelDraftCheckout('guarded-draft', marker, deleteDraft, clear))
+    .rejects.toBeInstanceOf(OrderReconciliationRequired);
+  expect(deleteDraft).not.toHaveBeenCalled();
+  expect(clear).not.toHaveBeenCalled();
+});
+
+test('does not cancel a draft that is being completed on this device', async () => {
+  const marker = createPendingMarker();
+  const run = createOrderCompletion('completing-draft', marker);
+  let release!: () => void;
+  const preparing = new Promise<void>(resolve => { release = resolve; });
+  const completion = run(() => preparing, convert, jest.fn());
+  const deleteDraft = jest.fn();
+
+  try {
+    await expect(cancelDraftCheckout('completing-draft', marker, deleteDraft, jest.fn()))
+      .rejects.toThrow('already in progress');
+    expect(deleteDraft).not.toHaveBeenCalled();
+  } finally {
+    release();
+    await completion;
+  }
+});
 
 test('passes the confirmed order to payment recording and refuses a second completion', async () => {
   const run = createOrderCompletion('draft-one', createPendingMarker());

@@ -133,3 +133,34 @@ test('finds the current checkout for reconciliation when its marker cannot be re
     client.clear();
   }
 });
+
+test('clearing a resolved draft keeps a different active cart', async () => {
+  await draftOrderStorage.set('new_cart');
+
+  await draftOrderStorage.clearIfCurrent('previous_cart');
+  await expect(draftOrderStorage.get()).resolves.toBe('new_cart');
+  await draftOrderStorage.clearIfCurrent('new_cart');
+  await expect(draftOrderStorage.get()).resolves.toBeNull();
+});
+
+test('switching carts waits for earlier cleanup of the active cart', async () => {
+  await draftOrderStorage.set('previous_cart');
+  const deletePointer = remove.getMockImplementation()!;
+  let finishDelete!: () => void;
+  const pendingDelete = new Promise<void>(resolve => { finishDelete = resolve; });
+  let beginDelete!: () => void;
+  const deletionStarted = new Promise<void>(resolve => { beginDelete = resolve; });
+  remove.mockImplementationOnce(async key => {
+    beginDelete();
+    await pendingDelete;
+    await deletePointer(key);
+  });
+
+  const cleanup = draftOrderStorage.clearIfCurrent('previous_cart');
+  await deletionStarted;
+  const switchCart = draftOrderStorage.set('new_cart');
+  finishDelete();
+  await Promise.all([cleanup, switchCart]);
+
+  await expect(draftOrderStorage.get()).resolves.toBe('new_cart');
+});

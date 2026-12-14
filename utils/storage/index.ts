@@ -117,15 +117,28 @@ export const settingsStorage = {
 
 // ─── Draft order ────────────────────────────────────────────────────────────
 
+let draftPointerWrites = Promise.resolve();
+
+function writeDraftPointer(write: () => Promise<void>): Promise<void> {
+  const result = draftPointerWrites.then(write);
+  draftPointerWrites = result.catch(() => {});
+  return result;
+}
+
 export const draftOrderStorage = {
   get(): Promise<string | null> {
-    return kv.get(KEYS.DRAFT_ORDER_ID);
+    return draftPointerWrites.then(() => kv.get(KEYS.DRAFT_ORDER_ID));
   },
   set(id: string): Promise<void> {
-    return kv.set(KEYS.DRAFT_ORDER_ID, id);
+    return writeDraftPointer(() => kv.set(KEYS.DRAFT_ORDER_ID, id));
   },
   clear(): Promise<void> {
-    return kv.delete(KEYS.DRAFT_ORDER_ID);
+    return writeDraftPointer(() => kv.delete(KEYS.DRAFT_ORDER_ID));
+  },
+  clearIfCurrent(id: string): Promise<void> {
+    return writeDraftPointer(async () => {
+      if ((await kv.get(KEYS.DRAFT_ORDER_ID)) === id) await kv.delete(KEYS.DRAFT_ORDER_ID);
+    });
   },
 };
 

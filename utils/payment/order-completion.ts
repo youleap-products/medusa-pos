@@ -20,6 +20,33 @@ export class OrderReconciliationRequired extends Error {
   }
 }
 
+export async function cancelDraftCheckout(
+  draftOrderId: string,
+  pending: Pick<PendingCompletion, 'isPending' | 'markPending'>,
+  deleteDraft: () => Promise<unknown>,
+  clearDraft: () => Promise<void>,
+): Promise<void> {
+  if (activeDrafts.has(draftOrderId)) throw new Error('Order completion is already in progress.');
+  activeDrafts.add(draftOrderId);
+
+  try {
+    if (await pending.isPending().catch(() => true)) throw new OrderReconciliationRequired();
+
+    try {
+      await deleteDraft();
+    } catch (error) {
+      if (!isNotFoundError(error)) throw error;
+      // Keep the draft reachable if the server may already have converted it.
+      await pending.markPending().catch(() => {});
+      throw new OrderReconciliationRequired();
+    }
+
+    await clearDraft();
+  } finally {
+    activeDrafts.delete(draftOrderId);
+  }
+}
+
 export function requireCompletedOrder(
   orderId: string,
   response: { order?: { id?: string; status?: string } } | null | undefined,

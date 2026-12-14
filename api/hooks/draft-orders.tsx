@@ -1,4 +1,9 @@
-import { createOrderCompletion, OrderReconciliationRequired, requireCompletedOrder } from '@/utils/payment/order-completion';
+import {
+  cancelDraftCheckout,
+  createOrderCompletion,
+  OrderReconciliationRequired,
+  requireCompletedOrder,
+} from '@/utils/payment/order-completion';
 import { pendingOrderCompletionQuery } from '@/utils/payment/order-completion-query';
 import { recordPayments } from '@/utils/payment/safety';
 import { validateTenderTotal } from '@/utils/payment/tender-total';
@@ -135,8 +140,12 @@ export const useCancelDraftOrder = (options?: Omit<UseMutationOptions<void>, 'mu
         throw new Error('Draft order ID not found');
       }
 
-      await draftOrderStorage.clear();
-      await sdk.admin.draftOrder.delete(draftOrderId);
+      await cancelDraftCheckout(
+        draftOrderId,
+        orderCompletionStorage(draftOrderId),
+        () => sdk.admin.draftOrder.delete(draftOrderId),
+        () => draftOrderStorage.clearIfCurrent(draftOrderId),
+      );
     },
     ...options,
     onSettled: async (...args) => {
@@ -148,6 +157,10 @@ export const useCancelDraftOrder = (options?: Omit<UseMutationOptions<void>, 'mu
       }
 
       return options?.onSettled?.(...args);
+    },
+    onError(error, variables, context) {
+      showErrorToast(error);
+      return options?.onError?.(error, variables, context);
     },
   });
 };
@@ -690,7 +703,7 @@ export const useCompleteDraftOrder = (
           // Keep the cart reachable while the payment outcome is uncertain.
           // Clear only this cart, since another draft may have since opened.
           try {
-            if ((await draftOrderStorage.get()) === draftOrderId) await draftOrderStorage.clear();
+            await draftOrderStorage.clearIfCurrent(draftOrderId);
           } catch {
             // Local cleanup cannot change the confirmed server outcome.
           }
