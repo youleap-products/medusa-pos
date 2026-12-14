@@ -1,7 +1,8 @@
 import { onlineManager, QueryClient } from '@tanstack/react-query';
-import { orderCompletionStorage } from '../../storage';
+import { draftOrderStorage, orderCompletionStorage } from '../../storage';
+import { KEYS } from '../../storage/keys';
 import { kv } from '../../storage/kv';
-import { pendingOrderCompletionQuery } from '../order-completion-query';
+import { currentCheckoutRecoveryQuery, pendingOrderCompletionQuery } from '../order-completion-query';
 
 jest.mock('../../storage/kv', () => ({
   kv: { get: jest.fn(), set: jest.fn(), delete: jest.fn() },
@@ -89,5 +90,46 @@ test('surfaces a recovery storage error immediately while offline', async () => 
   } finally {
     client.clear();
     onlineManager.setOnline(wasOnline);
+  }
+});
+
+test('finds the interrupted checkout from the cart before Medusa is reachable', async () => {
+  await draftOrderStorage.set('draft_offline');
+  await orderCompletionStorage('draft_offline').recordOrderId('order_offline');
+  const client = new QueryClient();
+  const wasOnline = onlineManager.isOnline();
+  onlineManager.setOnline(false);
+
+  try {
+    await expect(client.fetchQuery(currentCheckoutRecoveryQuery)).resolves.toBe('draft_offline');
+  } finally {
+    client.clear();
+    onlineManager.setOnline(wasOnline);
+  }
+});
+
+test('does not route the cart to recovery for a different draft', async () => {
+  await draftOrderStorage.set('current_draft');
+  await orderCompletionStorage('different_draft').markPending();
+  const client = new QueryClient();
+
+  try {
+    await expect(client.fetchQuery(currentCheckoutRecoveryQuery)).resolves.toBeNull();
+  } finally {
+    client.clear();
+  }
+});
+
+test('finds the current checkout for reconciliation when its marker cannot be read', async () => {
+  get.mockImplementation(async key => {
+    if (key === KEYS.DRAFT_ORDER_ID) return 'draft_needs_review';
+    throw new Error('Recovery storage unavailable');
+  });
+  const client = new QueryClient();
+
+  try {
+    await expect(client.fetchQuery(currentCheckoutRecoveryQuery)).resolves.toBe('draft_needs_review');
+  } finally {
+    client.clear();
   }
 });
