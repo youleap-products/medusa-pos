@@ -2,6 +2,24 @@ type CompleteOrder = (orderId: string) => Promise<void>;
 
 const reconcileMessage = 'Order completion unconfirmed. Reconcile this order before retrying. Do not charge again.';
 
+export class OrderReconciliationRequired extends Error {
+  constructor() {
+    super(reconcileMessage);
+    this.name = 'OrderReconciliationRequired';
+  }
+}
+
+export function getOrderCompletionPresentation(
+  isDraftOrder: boolean,
+  status: 'idle' | 'pending' | 'error' | 'success',
+  error: Error | null,
+): 'checkout' | 'confirmed' | 'reconcile' {
+  if (status === 'pending') return 'checkout';
+  if (error instanceof OrderReconciliationRequired) return 'reconcile';
+  if (isDraftOrder) return 'checkout';
+  return status === 'success' ? 'confirmed' : 'reconcile';
+}
+
 /**
  * Coordinate one checkout instance. The server still owns crash recovery and cross-device consistency.
  */
@@ -13,7 +31,7 @@ export function createOrderCompletion() {
     convert: () => Promise<string | undefined>,
     complete: CompleteOrder,
   ) {
-    if (status === 'reconcile') throw new Error(reconcileMessage);
+    if (status === 'reconcile') throw new OrderReconciliationRequired();
     if (status === 'pending') throw new Error('Order completion is already in progress.');
     if (status === 'complete') throw new Error('This checkout has already completed.');
     status = 'pending';
@@ -33,7 +51,7 @@ export function createOrderCompletion() {
       status = 'complete';
     } catch {
       status = 'reconcile';
-      throw new Error(reconcileMessage);
+      throw new OrderReconciliationRequired();
     }
   };
 }

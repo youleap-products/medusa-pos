@@ -1,4 +1,8 @@
-import { createOrderCompletion } from '../order-completion';
+import {
+  createOrderCompletion,
+  getOrderCompletionPresentation,
+  OrderReconciliationRequired,
+} from '../order-completion';
 
 const prepare = async () => {};
 const convert = async () => 'confirmed-order-id';
@@ -65,4 +69,25 @@ test.each([404, 500])('posting error %s leaves checkout for reconciliation', asy
   await expect(run(prepare, convert, finish)).rejects.toThrow('Do not charge again');
   await expect(run(prepare, convert, finish)).rejects.toThrow('Reconcile this order');
   expect(finish).toHaveBeenCalledTimes(1);
+});
+
+test('shows confirmation only after checkout succeeds and the order is no longer a draft', () => {
+  expect(getOrderCompletionPresentation(false, 'success', null)).toBe('confirmed');
+  expect(getOrderCompletionPresentation(true, 'success', null)).toBe('checkout');
+});
+
+test('waits for settlement while a converted order is still being finalized', () => {
+  expect(getOrderCompletionPresentation(false, 'pending', null)).toBe('checkout');
+});
+
+test('reopening a converted order does not assert that checkout succeeded', () => {
+  expect(getOrderCompletionPresentation(false, 'idle', null)).toBe('reconcile');
+});
+
+test.each([true, false])('an unconfirmed write requires reconciliation even with draft status %p', (isDraft) => {
+  expect(getOrderCompletionPresentation(isDraft, 'error', new OrderReconciliationRequired())).toBe('reconcile');
+});
+
+test('a pre-conversion failure leaves the draft editable', () => {
+  expect(getOrderCompletionPresentation(true, 'error', new Error('Draft amount changed'))).toBe('checkout');
 });

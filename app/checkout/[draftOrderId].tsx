@@ -28,6 +28,7 @@ import { Dialog } from '@/components/ui/Dialog';
 import { Layout } from '@/components/ui/Layout';
 import { Text } from '@/components/ui/Text';
 import { useSettings } from '@/contexts/settings';
+import { getOrderCompletionPresentation } from '@/utils/payment/order-completion';
 import { paymentService } from '@/utils/payment/PaymentService';
 import { shortenXfield } from '@/utils/payment/xfield';
 import { hardwareService } from '@/utils/hardware/HardwareService';
@@ -516,6 +517,13 @@ export default function CheckoutScreen() {
   );
 
   const isDraftOrder = draftOrder.data?.status === 'draft';
+  const completionPresentation = getOrderCompletionPresentation(
+    isDraftOrder,
+    completeOrder.status,
+    completeOrder.error,
+  );
+  const isConfirmed = completionPresentation === 'confirmed';
+  const reconciliationRequired = completionPresentation === 'reconcile';
 
   if (draftOrder.isLoading || settings.isLoading) return <CheckoutSkeleton />;
 
@@ -712,7 +720,7 @@ export default function CheckoutScreen() {
                         <Text className="text-sm font-medium">{fmt(tender.amount)}</Text>
                         <TouchableOpacity
                           onPress={() => handleRemoveTender(tender)}
-                          disabled={completeOrder.isPending}
+                          disabled={completeOrder.isPending || reconciliationRequired}
                           hitSlop={8}
                         >
                           <Trash2 size={18} />
@@ -774,7 +782,7 @@ export default function CheckoutScreen() {
                   <Button
                     className="flex-1"
                     onPress={handleCompleteSale}
-                    disabled={!isDraftOrder || completeOrder.isPending}
+                    disabled={!isDraftOrder || completeOrder.isPending || reconciliationRequired}
                     isPending={completeOrder.isPending}
                   >
                     Complete sale
@@ -783,7 +791,7 @@ export default function CheckoutScreen() {
                   <Button
                     className="flex-1"
                     onPress={handleAddTender}
-                    disabled={!isDraftOrder || completeOrder.isPending || parseAmountInput() <= 0}
+                    disabled={!isDraftOrder || completeOrder.isPending || reconciliationRequired || parseAmountInput() <= 0}
                   >
                     Add {selectedMethod === 'cash' ? 'cash' : 'card'}
                   </Button>
@@ -849,36 +857,39 @@ export default function CheckoutScreen() {
         </View>
       </Dialog>
 
-      {/* Order confirmed dialog (existing logic) */}
       <Dialog
-        visible={!isDraftOrder && pathName === `/checkout/${draftOrderId}`}
+        visible={completionPresentation !== 'checkout' && pathName === `/checkout/${draftOrderId}`}
         showCloseButton={false}
         dismissOnOverlayPress={false}
         onRequestClose={(event) => event.preventDefault()}
         onOverlayPress={(event) => event.preventDefault()}
         onCloseIconPress={(event) => event.preventDefault()}
-        title="Order confirmed!"
+        title={isConfirmed ? 'Order confirmed!' : 'Check payment status'}
         contentClassName="flex-shrink"
       >
-        <InfoBanner colorScheme="success" className="mb-4">
-          The order has been placed successfully. You can track the order status on Orders screen.
+        <InfoBanner colorScheme={isConfirmed ? 'success' : 'error'} className="mb-4">
+          {isConfirmed
+            ? 'The order has been placed successfully. You can track the order status on Orders screen.'
+            : 'Checkout has no confirmed payment outcome. Check the order and terminal before taking another payment.'}
         </InfoBanner>
-        <Button
-          className="mb-2"
-          onPress={() => {
-            router.replace('/orders');
-            router.push({
-              pathname: '/orders/[orderId]',
-              params: {
-                orderId: draftOrderId,
-                orderNumber: draftOrder.data.display_id,
-                orderDate: formatDate(draftOrder.data.created_at),
-              },
-            });
-          }}
-        >
-          View Order
-        </Button>
+        {!isDraftOrder && (
+          <Button
+            className="mb-2"
+            onPress={() => {
+              router.replace('/orders');
+              router.push({
+                pathname: '/orders/[orderId]',
+                params: {
+                  orderId: draftOrder.data.id,
+                  orderNumber: draftOrder.data.display_id,
+                  orderDate: formatDate(draftOrder.data.created_at),
+                },
+              });
+            }}
+          >
+            View Order
+          </Button>
+        )}
         <Button variant="outline" onPress={() => router.replace('/products')}>
           Back to shop
         </Button>
