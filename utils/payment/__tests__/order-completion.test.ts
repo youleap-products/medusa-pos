@@ -3,6 +3,7 @@ import {
   createOrderCompletion,
   getOrderCompletionPresentation,
   OrderReconciliationRequired,
+  requireCompletedOrder,
 } from '../order-completion';
 
 const prepare = async () => {};
@@ -201,6 +202,38 @@ test.each([404, 500])('posting error %s leaves checkout for reconciliation', asy
   await expect(run(prepare, convert, finish)).rejects.toThrow('Do not charge again');
   await expect(run(prepare, convert, finish)).rejects.toThrow('Reconcile this order');
   expect(finish).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+  undefined,
+  {},
+  { order: { id: 'confirmed-order-id' } },
+  { order: { id: 'confirmed-order-id', status: 'pending' } },
+  { order: { id: 'different-order-id', status: 'completed' } },
+])('leaves posted tenders for reconciliation when completion returns %p', async (response) => {
+  const marker = createPendingMarker();
+  const run = createOrderCompletion('draft-one', marker);
+
+  await expect(run(prepare, convert, async (orderId, acknowledge) => {
+    await acknowledge();
+    requireCompletedOrder(orderId, response);
+  })).rejects.toMatchObject({ name: 'OrderReconciliationRequired', orderId: 'confirmed-order-id', tendersPosted: true });
+
+  expect(marker.recordTenderPosting).toHaveBeenCalledWith('confirmed-order-id');
+  expect(marker.clear).not.toHaveBeenCalled();
+  await expect(marker.isPending()).resolves.toBe(true);
+});
+
+test('clears the recovery marker after the server confirms the same completed order', async () => {
+  const marker = createPendingMarker();
+  const run = createOrderCompletion('draft-one', marker);
+
+  await expect(run(prepare, convert, async (orderId, acknowledge) => {
+    await acknowledge();
+    requireCompletedOrder(orderId, { order: { id: orderId, status: 'completed' } });
+  })).resolves.toBeUndefined();
+
+  expect(marker.clear).toHaveBeenCalledTimes(1);
 });
 
 test('keeps checkout locked when a successful response is followed by draft status', () => {

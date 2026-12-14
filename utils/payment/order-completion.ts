@@ -20,6 +20,15 @@ export class OrderReconciliationRequired extends Error {
   }
 }
 
+export function requireCompletedOrder(
+  orderId: string,
+  response: { order?: { id?: string; status?: string } } | null | undefined,
+): void {
+  if (response?.order?.id !== orderId || response.order.status !== 'completed') {
+    throw new OrderReconciliationRequired(orderId);
+  }
+}
+
 export function getOrderCompletionPresentation(
   isDraftOrder: boolean | undefined,
   status: 'idle' | 'pending' | 'error' | 'success',

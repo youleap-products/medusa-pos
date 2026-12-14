@@ -1,4 +1,4 @@
-import { createOrderCompletion, OrderReconciliationRequired } from '@/utils/payment/order-completion';
+import { createOrderCompletion, OrderReconciliationRequired, requireCompletedOrder } from '@/utils/payment/order-completion';
 import { recordPayments } from '@/utils/payment/safety';
 import { validateTenderTotal } from '@/utils/payment/tender-total';
 import { useMedusaSdk } from '@/contexts/auth';
@@ -691,7 +691,8 @@ export const useCompleteDraftOrder = (
             }
           }
 
-          await sdk.admin.order.complete(orderId, {});
+          const completion = await sdk.admin.order.complete(orderId, {});
+          requireCompletedOrder(orderId, completion);
           // Keep the cart reachable while the payment outcome is uncertain.
           // Clear only this cart, since another draft may have since opened.
           try {
