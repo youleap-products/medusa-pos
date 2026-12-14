@@ -1,3 +1,4 @@
+import { createOrderCompletion } from '@/utils/payment/order-completion';
 import { recordPayments } from '@/utils/payment/safety';
 import { validateTenderTotal } from '@/utils/payment/tender-total';
 import { useMedusaSdk } from '@/contexts/auth';
@@ -566,6 +567,7 @@ export const useCompleteDraftOrder = (
   const sdk = useMedusaSdk();
   const queryClient = useQueryClient();
   const settings = useSettings();
+  const orderCompletion = React.useMemo(createOrderCompletion, [draftOrderId]);
 
   return useMutation({
     mutationKey: ['draft-order', draftOrderId, 'complete'],
@@ -577,102 +579,102 @@ export const useCompleteDraftOrder = (
         throw new Error('At least one tender is required to complete the order');
       }
 
-      const { draft_order } = await sdk.admin.draftOrder.retrieve(draftOrderId, {
-        fields:
-          '+tax_total,+discount_total,+subtotal,+total,+items.variant.options.*,+items.variant.options.option.*,+items.variant.inventory_quantity,+customer.*,+customer.addresses.*',
-      });
-      validateTenderTotal(tenders, draft_order.total);
-
-      const stockLocation = settings.data?.stock_location;
-      const billingAddress =
-        draft_order.customer?.addresses.find(
-          (address) => address.is_default_billing || address.id === draft_order.customer?.default_billing_address_id,
-        ) || draft_order.customer?.addresses[0];
-
-      console.log('[completeOrder] step: update');
-      await sdk.admin.draftOrder.update(draftOrderId, {
-        billing_address: billingAddress
-          ? {
-              first_name: billingAddress.first_name ?? undefined,
-              last_name: billingAddress.last_name ?? undefined,
-              company: billingAddress.company ?? undefined,
-              address_1: billingAddress.address_1 ?? undefined,
-              address_2: billingAddress.address_2 ?? undefined,
-              postal_code: billingAddress.postal_code ?? undefined,
-              city: billingAddress.city ?? undefined,
-              province: billingAddress.province ?? undefined,
-              country_code: billingAddress.country_code ?? undefined,
-              phone: billingAddress.phone ?? undefined,
-            }
-          : undefined,
-        shipping_address: stockLocation
-          ? {
-              company: stockLocation.name,
-              address_1: stockLocation.address?.address_1 ?? undefined,
-              address_2: stockLocation.address?.address_2 ?? undefined,
-              postal_code: stockLocation.address?.postal_code ?? undefined,
-              city: stockLocation.address?.city ?? undefined,
-              province: stockLocation.address?.province ?? undefined,
-              country_code: stockLocation.address?.country_code ?? undefined,
-              phone: stockLocation.address?.phone ?? undefined,
-            }
-          : undefined,
-      });
-
-      // Cancel any open edit session left from a previous failed attempt
-      try {
-        await sdk.admin.draftOrder.cancelEdit(draftOrderId);
-        console.log('[completeOrder] cancelEdit done (had open session)');
-      } catch {
-        // No open edit session — expected
-      }
-
-      // Updating addresses and cancelling an edit can change the amount due.
-      const { draft_order: confirmedDraft } = await sdk.admin.draftOrder.retrieve(draftOrderId, {
-        fields: 'id,total',
-      });
-      validateTenderTotal(tenders, confirmedDraft.total);
-
-      console.log('[completeOrder] step: convertToOrder');
-      try {
-        await sdk.admin.draftOrder.convertToOrder(draftOrderId);
-        console.log('[completeOrder] convertToOrder done');
-      } catch (e: any) {
-        console.error('[completeOrder] convertToOrder failed', e?.status, JSON.stringify({ msg: e?.message, statusText: e?.statusText, type: e?.type, stack: e?.stack?.substring(0, 300) }));
-        throw e;
-      }
-
-      // Clear immediately after convert — if anything below throws, the ID must not
-      // remain in storage or the next addItems will 500 against a non-draft order.
-      await draftOrderStorage.clear();
-
-      // Never substitute a generic paid flag for the provider ledger.
-      await recordPayments(() =>
-        sdk.client.fetch(`/admin/orders/${draftOrderId}/pos-payments`, {
-          method: 'POST',
-          body: { tenders },
-        }),
-      );
-
-      // Stash the cashier's chosen shipping option in order metadata so
-      // `useFulfillOrder` can pass it to `createFulfillment.shipping_option_id`
-      // later — this lets fulfillment resolve a provider without us having to
-      // attach a shipping_method to the order itself. If the cashier skipped
-      // the picker, fulfillment will rely on Medusa's defaults / fail loudly.
-      if (shippingOptionId) {
-        try {
-          await sdk.admin.order.update(draftOrderId, {
-            metadata: { pos_shipping_option_id: shippingOptionId },
+      await orderCompletion(
+        async () => {
+          const { draft_order } = await sdk.admin.draftOrder.retrieve(draftOrderId, {
+            fields:
+              '+tax_total,+discount_total,+subtotal,+total,+items.variant.options.*,+items.variant.options.option.*,+items.variant.inventory_quantity,+customer.*,+customer.addresses.*',
           });
-          console.log('[completeOrder] pos_shipping_option_id saved', shippingOptionId);
-        } catch (e: any) {
-          console.warn('[completeOrder] failed to save pos_shipping_option_id', e?.message);
-        }
-      }
+          validateTenderTotal(tenders, draft_order.total);
 
-      await sdk.admin.order.complete(draftOrderId, {});
+          const stockLocation = settings.data?.stock_location;
+          const billingAddress =
+            draft_order.customer?.addresses.find(
+              (address) => address.is_default_billing || address.id === draft_order.customer?.default_billing_address_id,
+            ) || draft_order.customer?.addresses[0];
+
+          console.log('[completeOrder] step: update');
+          await sdk.admin.draftOrder.update(draftOrderId, {
+            billing_address: billingAddress
+              ? {
+                  first_name: billingAddress.first_name ?? undefined,
+                  last_name: billingAddress.last_name ?? undefined,
+                  company: billingAddress.company ?? undefined,
+                  address_1: billingAddress.address_1 ?? undefined,
+                  address_2: billingAddress.address_2 ?? undefined,
+                  postal_code: billingAddress.postal_code ?? undefined,
+                  city: billingAddress.city ?? undefined,
+                  province: billingAddress.province ?? undefined,
+                  country_code: billingAddress.country_code ?? undefined,
+                  phone: billingAddress.phone ?? undefined,
+                }
+              : undefined,
+            shipping_address: stockLocation
+              ? {
+                  company: stockLocation.name,
+                  address_1: stockLocation.address?.address_1 ?? undefined,
+                  address_2: stockLocation.address?.address_2 ?? undefined,
+                  postal_code: stockLocation.address?.postal_code ?? undefined,
+                  city: stockLocation.address?.city ?? undefined,
+                  province: stockLocation.address?.province ?? undefined,
+                  country_code: stockLocation.address?.country_code ?? undefined,
+                  phone: stockLocation.address?.phone ?? undefined,
+                }
+              : undefined,
+          });
+
+          // Cancel any open edit session left from a previous failed attempt
+          try {
+            await sdk.admin.draftOrder.cancelEdit(draftOrderId);
+            console.log('[completeOrder] cancelEdit done (had open session)');
+          } catch {
+            // No open edit session — expected
+          }
+
+          // Updating addresses and cancelling an edit can change the amount due.
+          const { draft_order: confirmedDraft } = await sdk.admin.draftOrder.retrieve(draftOrderId, {
+            fields: 'id,total',
+          });
+          validateTenderTotal(tenders, confirmedDraft.total);
+        },
+        async () => {
+          const { order } = await sdk.admin.draftOrder.convertToOrder(draftOrderId);
+          return order?.id;
+        },
+        async (orderId) => {
+          // The confirmed order cannot be used as an active draft anymore.
+          await draftOrderStorage.clear();
+
+          // Never substitute a generic paid flag for the provider ledger.
+          await recordPayments(() =>
+            sdk.client.fetch(`/admin/orders/${orderId}/pos-payments`, {
+              method: 'POST',
+              body: { tenders },
+            }),
+          );
+
+          // Stash the cashier's chosen shipping option in order metadata so
+          // `useFulfillOrder` can pass it to `createFulfillment.shipping_option_id`
+          // later — this lets fulfillment resolve a provider without us having to
+          // attach a shipping_method to the order itself. If the cashier skipped
+          // the picker, fulfillment will rely on Medusa's defaults / fail loudly.
+          if (shippingOptionId) {
+            try {
+              await sdk.admin.order.update(orderId, {
+                metadata: { pos_shipping_option_id: shippingOptionId },
+              });
+              console.log('[completeOrder] pos_shipping_option_id saved', shippingOptionId);
+            } catch (e: any) {
+              console.warn('[completeOrder] failed to save pos_shipping_option_id', e?.message);
+            }
+          }
+
+          await sdk.admin.order.complete(orderId, {});
+        },
+      );
     },
     ...options,
+    retry: false,
     onSettled: async (...args) => {
       await queryClient.invalidateQueries({
         queryKey: ['draft-order'],
