@@ -1,4 +1,5 @@
 import { recordPayments } from '@/utils/payment/safety';
+import { validateTenderTotal } from '@/utils/payment/tender-total';
 import { useMedusaSdk } from '@/contexts/auth';
 import { useSettings } from '@/contexts/settings';
 import { isFetchError, showErrorToast } from '@/utils/errors';
@@ -580,6 +581,7 @@ export const useCompleteDraftOrder = (
         fields:
           '+tax_total,+discount_total,+subtotal,+total,+items.variant.options.*,+items.variant.options.option.*,+items.variant.inventory_quantity,+customer.*,+customer.addresses.*',
       });
+      validateTenderTotal(tenders, draft_order.total);
 
       const stockLocation = settings.data?.stock_location;
       const billingAddress =
@@ -624,6 +626,12 @@ export const useCompleteDraftOrder = (
       } catch {
         // No open edit session — expected
       }
+
+      // Updating addresses and cancelling an edit can change the amount due.
+      const { draft_order: confirmedDraft } = await sdk.admin.draftOrder.retrieve(draftOrderId, {
+        fields: 'id,total',
+      });
+      validateTenderTotal(tenders, confirmedDraft.total);
 
       console.log('[completeOrder] step: convertToOrder');
       try {
