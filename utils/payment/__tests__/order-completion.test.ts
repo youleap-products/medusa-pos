@@ -1,3 +1,4 @@
+import { FetchError } from '@medusajs/js-sdk';
 import {
   createOrderCompletion,
   getOrderCompletionPresentation,
@@ -132,6 +133,41 @@ test('maintains the review lock when the converted order reference cannot be sav
   await expect(start(() => Promise.reject(reconcile), convert, jest.fn())).rejects.toBe(reconcile);
   await expect(start(prepare, convert, jest.fn())).rejects.toBe(reconcile);
   await expect(marker.isPending()).resolves.toBe(true);
+});
+
+test('a missing draft during preparation leaves the reopened checkout in reconciliation', async () => {
+  const marker = createPendingMarker();
+  const completeOrder = createOrderCompletion('missing-draft', marker);
+  const missingDraft = jest.fn().mockRejectedValue(new FetchError('Draft order missing', 'Not Found', 404));
+  const convertDraft = jest.fn();
+  const finish = jest.fn();
+
+  await expect(completeOrder(missingDraft, convertDraft, finish)).rejects.toMatchObject({
+    name: 'OrderReconciliationRequired',
+    orderId: undefined,
+  });
+  await expect(marker.isPending()).resolves.toBe(true);
+  expect(marker.recordOrderId).not.toHaveBeenCalled();
+
+  const reopenedCheckout = createOrderCompletion('missing-draft', marker);
+  const prepareAgain = jest.fn();
+  await expect(reopenedCheckout(prepareAgain, convertDraft, finish)).rejects.toBeInstanceOf(OrderReconciliationRequired);
+  expect(prepareAgain).not.toHaveBeenCalled();
+  expect(convertDraft).not.toHaveBeenCalled();
+  expect(finish).not.toHaveBeenCalled();
+});
+
+test('a temporary server failure during preparation can still be retried', async () => {
+  const marker = createPendingMarker();
+  const completeOrder = createOrderCompletion('temporarily-unavailable-draft', marker);
+  const failure = new FetchError('Try again later', 'Service Unavailable', 503);
+  const finish = jest.fn().mockResolvedValue(undefined);
+
+  await expect(completeOrder(() => Promise.reject(failure), convert, finish)).rejects.toBe(failure);
+  expect(marker.markPending).not.toHaveBeenCalled();
+  expect(finish).not.toHaveBeenCalled();
+  await expect(completeOrder(prepare, convert, finish)).resolves.toBeUndefined();
+  expect(finish).toHaveBeenCalledTimes(1);
 });
 
 test.each([undefined, '   '])('never posts payment without a confirmed order ID (%p)', async (orderId) => {

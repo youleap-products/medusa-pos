@@ -1,3 +1,5 @@
+import { isNotFoundError } from '../errors';
+
 type CompleteOrder = (orderId: string, acknowledgeTenderPosting: () => Promise<void>) => Promise<void>;
 
 type PendingCompletion = {
@@ -60,13 +62,14 @@ export function createOrderCompletion(draftOrderId: string, pending: PendingComp
       try {
         await prepare();
       } catch (error) {
-        if (error instanceof OrderReconciliationRequired) {
-          // The server may already have converted this draft on another device.
-          // Keep subsequent visits in reconciliation even if the next read is stale.
-          reconciliationError = error;
-          await pending.markPending().catch(() => {});
-          if (error.orderId) await pending.recordOrderId(error.orderId).catch(() => {});
-        }
+        // A missing draft may already have become an order on another device.
+        if (isNotFoundError(error)) error = new OrderReconciliationRequired();
+        if (!(error instanceof OrderReconciliationRequired)) throw error;
+
+        // Keep subsequent visits in reconciliation even if the next read is stale.
+        reconciliationError = error;
+        await pending.markPending().catch(() => {});
+        if (error.orderId) await pending.recordOrderId(error.orderId).catch(() => {});
         throw error;
       }
 
