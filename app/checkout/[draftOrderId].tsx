@@ -8,6 +8,7 @@ import {
   useCurrentDraftOrder,
   useDraftOrderOrOrder,
   useDraftOrderPromotions,
+  useIsCompletingDraftOrder,
   usePendingOrderCompletion,
   useRemovePromotion,
   useUpdateDraftOrderCustomer,
@@ -307,6 +308,7 @@ export default function CheckoutScreen() {
   const draftOrder = useDraftOrderOrOrder(draftOrderId);
   const currentDraftOrder = useCurrentDraftOrder();
   const completeOrder = useCompleteDraftOrder(draftOrderId);
+  const completingDraft = useIsCompletingDraftOrder(draftOrderId);
   const pendingCompletion = usePendingOrderCompletion(draftOrderId);
 
   const addPromotion = useAddPromotion();
@@ -413,7 +415,7 @@ export default function CheckoutScreen() {
   const handleAddTender = React.useCallback(async () => {
     if (!draftOrderId) return;
     if (review.current) return requireReview();
-    if (charging.current || removing.current || remaining <= 0) return;
+    if (completingDraft || charging.current || removing.current || remaining <= 0) return;
     const requested = parseAmountInput();
     if (requested <= 0) {
       setAddError({ message: 'Enter an amount greater than zero' });
@@ -468,7 +470,7 @@ export default function CheckoutScreen() {
     } finally {
       charging.current = false;
     }
-  }, [draftOrderId, parseAmountInput, remaining, selectedMethod, addTender]);
+  }, [draftOrderId, parseAmountInput, remaining, selectedMethod, addTender, completingDraft]);
 
   const handleRemoveTender = React.useCallback(
     async (tender: Tender) => {
@@ -531,7 +533,7 @@ export default function CheckoutScreen() {
     : pendingCompletion.data?.orderId;
 
   const checkingRecovery = !completeOrder.isPending && !completeOrder.isSuccess;
-  if (draftOrderId && checkingRecovery && (pendingCompletion.isPending || pendingCompletion.isFetching)) {
+  if (draftOrderId && checkingRecovery && (completingDraft || pendingCompletion.isPending || pendingCompletion.isFetching)) {
     return <CheckoutSkeleton />;
   }
 

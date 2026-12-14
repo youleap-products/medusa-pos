@@ -1,4 +1,4 @@
-import { createOrderCompletion } from '@/utils/payment/order-completion';
+import { createOrderCompletion, OrderReconciliationRequired } from '@/utils/payment/order-completion';
 import { recordPayments } from '@/utils/payment/safety';
 import { validateTenderTotal } from '@/utils/payment/tender-total';
 import { useMedusaSdk } from '@/contexts/auth';
@@ -11,7 +11,7 @@ import {
   AdminDraftOrderResponse,
   AdminUpdateDraftOrderItem,
 } from '@medusajs/types';
-import { useMutation, UseMutationOptions, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useIsMutating, useMutation, UseMutationOptions, useQuery, useQueryClient } from '@tanstack/react-query';
 import { draftOrderStorage, orderCompletionStorage } from '@/utils/storage';
 import * as React from 'react';
 
@@ -560,13 +560,20 @@ export type CompleteDraftOrderInput = {
   shippingOptionId?: string;
 };
 
+const pendingOrderCompletionKey = (draftOrderId: string) => ['pos-order-completion', draftOrderId];
+
 export const usePendingOrderCompletion = (draftOrderId: string) =>
   useQuery({
-    queryKey: ['pos-order-completion', draftOrderId],
+    queryKey: pendingOrderCompletionKey(draftOrderId),
     queryFn: () => orderCompletionStorage(draftOrderId).read(),
     enabled: !!draftOrderId,
     retry: false,
   });
+
+const completeDraftOrderKey = (draftOrderId: string) => ['draft-order', draftOrderId, 'complete'];
+
+export const useIsCompletingDraftOrder = (draftOrderId: string) =>
+  useIsMutating({ mutationKey: completeDraftOrderKey(draftOrderId), exact: true }) > 0;
 
 export const useCompleteDraftOrder = (
   draftOrderId: string,
@@ -576,12 +583,12 @@ export const useCompleteDraftOrder = (
   const queryClient = useQueryClient();
   const settings = useSettings();
   const orderCompletion = React.useMemo(
-    () => createOrderCompletion(orderCompletionStorage(draftOrderId)),
+    () => createOrderCompletion(draftOrderId, orderCompletionStorage(draftOrderId)),
     [draftOrderId],
   );
 
   return useMutation({
-    mutationKey: ['draft-order', draftOrderId, 'complete'],
+    mutationKey: completeDraftOrderKey(draftOrderId),
     mutationFn: async ({ tenders, shippingOptionId }: CompleteDraftOrderInput) => {
       if (!draftOrderId) {
         throw new Error('Draft order ID is required to complete the order');
@@ -596,6 +603,9 @@ export const useCompleteDraftOrder = (
             fields:
               '+tax_total,+discount_total,+subtotal,+total,+items.variant.options.*,+items.variant.options.option.*,+items.variant.inventory_quantity,+customer.*,+customer.addresses.*',
           });
+          if (draft_order.status !== 'draft') {
+            throw new OrderReconciliationRequired(draft_order.id);
+          }
           validateTenderTotal(tenders, draft_order.total);
 
           const stockLocation = settings.data?.stock_location;
@@ -644,8 +654,11 @@ export const useCompleteDraftOrder = (
 
           // Updating addresses and cancelling an edit can change the amount due.
           const { draft_order: confirmedDraft } = await sdk.admin.draftOrder.retrieve(draftOrderId, {
-            fields: 'id,total',
+            fields: 'id,status,total',
           });
+          if (confirmedDraft.status !== 'draft') {
+            throw new OrderReconciliationRequired(confirmedDraft.id);
+          }
           validateTenderTotal(tenders, confirmedDraft.total);
         },
         async () => {
@@ -691,10 +704,10 @@ export const useCompleteDraftOrder = (
     ...options,
     retry: false,
     onSettled: async (...args) => {
-      await queryClient.invalidateQueries({
-        queryKey: ['draft-order'],
-        exact: false,
-      });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['draft-order'], exact: false }),
+        queryClient.invalidateQueries({ queryKey: pendingOrderCompletionKey(draftOrderId), exact: true }),
+      ]);
 
       return options?.onSettled?.(...args);
     },

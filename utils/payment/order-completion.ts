@@ -8,6 +8,7 @@ type PendingCompletion = {
 };
 
 const reconcileMessage = 'Order completion unconfirmed. Reconcile this order before retrying. Do not charge again.';
+const activeDrafts = new Set<string>();
 
 export class OrderReconciliationRequired extends Error {
   constructor(readonly orderId?: string) {
@@ -30,8 +31,8 @@ export function getOrderCompletionPresentation(
 /**
  * Coordinate checkout on this device. The server still owns tender recovery and cross-device consistency.
  */
-export function createOrderCompletion(pending: PendingCompletion) {
-  let status: 'idle' | 'pending' | 'reconcile' | 'complete' = 'idle';
+export function createOrderCompletion(draftOrderId: string, pending: PendingCompletion) {
+  let status: 'idle' | 'reconcile' | 'complete' = 'idle';
 
   return async function completeOrder(
     prepare: () => Promise<void>,
@@ -39,40 +40,39 @@ export function createOrderCompletion(pending: PendingCompletion) {
     complete: CompleteOrder,
   ) {
     if (status === 'reconcile') throw new OrderReconciliationRequired();
-    if (status === 'pending') throw new Error('Order completion is already in progress.');
     if (status === 'complete') throw new Error('This checkout has already completed.');
-    status = 'pending';
+    if (activeDrafts.has(draftOrderId)) throw new Error('Order completion is already in progress.');
+    activeDrafts.add(draftOrderId);
 
     try {
-      if (await pending.isPending()) throw new OrderReconciliationRequired();
-    } catch {
-      status = 'reconcile';
-      throw new OrderReconciliationRequired();
-    }
+      try {
+        if (await pending.isPending()) throw new OrderReconciliationRequired();
+      } catch {
+        status = 'reconcile';
+        throw new OrderReconciliationRequired();
+      }
 
-    try {
       await prepare();
-    } catch (error) {
-      status = 'idle';
-      throw error;
-    }
 
-    // A conversion or payment request can reach the server even if the client gets no confirmation.
-    let orderId: string | undefined;
-    try {
-      await pending.markPending();
-      orderId = (await convert())?.trim();
-      if (!orderId) throw new Error('Missing converted order ID.');
-      await pending.recordOrderId(orderId);
-      await complete(orderId);
-      status = 'complete';
-    } catch {
-      status = 'reconcile';
-      throw new OrderReconciliationRequired(orderId);
-    }
+      // A conversion or payment request can reach the server even if the client gets no confirmation.
+      let orderId: string | undefined;
+      try {
+        await pending.markPending();
+        orderId = (await convert())?.trim();
+        if (!orderId) throw new Error('Missing converted order ID.');
+        await pending.recordOrderId(orderId);
+        await complete(orderId);
+        status = 'complete';
+      } catch {
+        status = 'reconcile';
+        throw new OrderReconciliationRequired(orderId);
+      }
 
-    // Completion is authoritative. A failed erase leaves a conservative marker
-    // for the next visit, but must not turn a confirmed sale into a retry.
-    await pending.clear().catch(() => {});
+      // Completion is authoritative. A failed erase leaves a conservative marker
+      // for the next visit, but must not turn a confirmed sale into a retry.
+      await pending.clear().catch(() => {});
+    } finally {
+      activeDrafts.delete(draftOrderId);
+    }
   };
 }

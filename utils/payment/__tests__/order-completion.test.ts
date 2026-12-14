@@ -18,7 +18,7 @@ function createPendingMarker() {
 }
 
 test('passes the confirmed order to payment recording and refuses a second completion', async () => {
-  const run = createOrderCompletion(createPendingMarker());
+  const run = createOrderCompletion('draft-one', createPendingMarker());
   const finish = jest.fn().mockResolvedValue(undefined);
 
   await run(prepare, convert, finish);
@@ -28,7 +28,7 @@ test('passes the confirmed order to payment recording and refuses a second compl
 });
 
 test('prevents a concurrent completion while preparation is pending', async () => {
-  const run = createOrderCompletion(createPendingMarker());
+  const run = createOrderCompletion('draft-one', createPendingMarker());
   const finish = jest.fn().mockResolvedValue(undefined);
   let release!: () => void;
   const preparation = new Promise<void>((resolve) => { release = resolve; });
@@ -40,8 +40,58 @@ test('prevents a concurrent completion while preparation is pending', async () =
   expect(finish).toHaveBeenCalledTimes(1);
 });
 
+test('a remounted checkout for the same draft cannot race before the marker is saved', async () => {
+  const marker = createPendingMarker();
+  const firstCheckout = createOrderCompletion('shared-draft', marker);
+  const reopenedCheckout = createOrderCompletion('shared-draft', marker);
+  let release!: () => void;
+  const preparing = new Promise<void>((resolve) => { release = resolve; });
+  const first = firstCheckout(() => preparing, convert, jest.fn());
+
+  const prepareAgain = jest.fn();
+  const convertAgain = jest.fn();
+  try {
+    await expect(reopenedCheckout(prepareAgain, convertAgain, jest.fn())).rejects.toThrow('already in progress');
+    expect(marker.markPending).not.toHaveBeenCalled();
+    expect(prepareAgain).not.toHaveBeenCalled();
+    expect(convertAgain).not.toHaveBeenCalled();
+  } finally {
+    release();
+    await first;
+  }
+});
+
+test('a pending checkout does not lock a different draft', async () => {
+  const firstCheckout = createOrderCompletion('independent-one', createPendingMarker());
+  const secondCheckout = createOrderCompletion('independent-two', createPendingMarker());
+  let release!: () => void;
+  const preparing = new Promise<void>((resolve) => { release = resolve; });
+  const first = firstCheckout(() => preparing, convert, jest.fn());
+
+  try {
+    const finishSecond = jest.fn();
+    await secondCheckout(prepare, convert, finishSecond);
+    expect(finishSecond).toHaveBeenCalledTimes(1);
+  } finally {
+    release();
+    await first;
+  }
+});
+
+test('another instance can try again after a preparation error', async () => {
+  const marker = createPendingMarker();
+  const firstCheckout = createOrderCompletion('retry-draft', marker);
+  const reopenedCheckout = createOrderCompletion('retry-draft', marker);
+  await expect(firstCheckout(async () => { throw new Error('Total changed'); }, convert, jest.fn()))
+    .rejects.toThrow('Total changed');
+
+  const finish = jest.fn();
+  await reopenedCheckout(prepare, convert, finish);
+  expect(finish).toHaveBeenCalledTimes(1);
+});
+
 test('allows a new attempt after a failure before conversion', async () => {
-  const run = createOrderCompletion(createPendingMarker());
+  const run = createOrderCompletion('draft-one', createPendingMarker());
   const failure = new Error('Draft amount changed');
   const finish = jest.fn().mockResolvedValue(undefined);
 
@@ -52,7 +102,7 @@ test('allows a new attempt after a failure before conversion', async () => {
 });
 
 test.each([undefined, '   '])('never posts payment without a confirmed order ID (%p)', async (orderId) => {
-  const run = createOrderCompletion(createPendingMarker());
+  const run = createOrderCompletion('draft-one', createPendingMarker());
   const finish = jest.fn().mockResolvedValue(undefined);
   const missingId = jest.fn().mockResolvedValue(orderId);
 
@@ -64,7 +114,7 @@ test.each([undefined, '   '])('never posts payment without a confirmed order ID 
 
 test('a lost conversion response blocks another conversion', async () => {
   const marker = createPendingMarker();
-  const run = createOrderCompletion(marker);
+  const run = createOrderCompletion('draft-one', marker);
   const timeout = jest.fn().mockRejectedValue(new Error('timeout'));
   const finish = jest.fn().mockResolvedValue(undefined);
 
@@ -76,7 +126,7 @@ test('a lost conversion response blocks another conversion', async () => {
 });
 
 test.each([404, 500])('posting error %s leaves checkout for reconciliation', async (status) => {
-  const run = createOrderCompletion(createPendingMarker());
+  const run = createOrderCompletion('draft-one', createPendingMarker());
   const finish = jest.fn().mockRejectedValue({ status });
 
   await expect(run(prepare, convert, finish)).rejects.toThrow('Do not charge again');
@@ -108,11 +158,11 @@ test('a pre-conversion failure leaves the draft editable', () => {
 
 test('blocks a restarted checkout when a conversion response was lost', async () => {
   const marker = createPendingMarker();
-  const start = createOrderCompletion(marker);
+  const start = createOrderCompletion('draft-one', marker);
   const lostResponse = jest.fn().mockRejectedValue(new Error('network disconnected'));
   await expect(start(prepare, lostResponse, jest.fn())).rejects.toBeInstanceOf(OrderReconciliationRequired);
 
-  const reopen = createOrderCompletion(marker);
+  const reopen = createOrderCompletion('draft-one', marker);
   const prepareAgain = jest.fn();
   await expect(reopen(prepareAgain, convert, jest.fn())).rejects.toBeInstanceOf(OrderReconciliationRequired);
   expect(prepareAgain).not.toHaveBeenCalled();
@@ -121,7 +171,7 @@ test('blocks a restarted checkout when a conversion response was lost', async ()
 
 test('keeps the marker after a converted order fails to post tenders', async () => {
   const marker = createPendingMarker();
-  const run = createOrderCompletion(marker);
+  const run = createOrderCompletion('draft-one', marker);
   await expect(run(prepare, convert, jest.fn().mockRejectedValue({ status: 404 })))
     .rejects.toMatchObject({ name: 'OrderReconciliationRequired', orderId: 'confirmed-order-id' });
   expect(marker.recordOrderId).toHaveBeenCalledWith('confirmed-order-id');
@@ -133,7 +183,7 @@ test('does not post tenders if the converted order reference cannot be saved', a
   marker.recordOrderId.mockRejectedValue(new Error('storage unavailable'));
   const finish = jest.fn();
 
-  await expect(createOrderCompletion(marker)(prepare, convert, finish))
+  await expect(createOrderCompletion('draft-one', marker)(prepare, convert, finish))
     .rejects.toMatchObject({ name: 'OrderReconciliationRequired', orderId: 'confirmed-order-id' });
   expect(finish).not.toHaveBeenCalled();
   expect(await marker.isPending()).toBe(true);
@@ -145,7 +195,7 @@ test('does not convert or post when the marker cannot be saved', async () => {
   const convertDraft = jest.fn();
   const finish = jest.fn();
 
-  await expect(createOrderCompletion(marker)(prepare, convertDraft, finish))
+  await expect(createOrderCompletion('draft-one', marker)(prepare, convertDraft, finish))
     .rejects.toBeInstanceOf(OrderReconciliationRequired);
   expect(convertDraft).not.toHaveBeenCalled();
   expect(finish).not.toHaveBeenCalled();
@@ -155,7 +205,7 @@ test('does not proceed when the pending marker cannot be read', async () => {
   const marker = createPendingMarker();
   marker.isPending.mockRejectedValue(new Error('storage unavailable'));
   const start = jest.fn();
-  await expect(createOrderCompletion(marker)(start, convert, jest.fn()))
+  await expect(createOrderCompletion('draft-one', marker)(start, convert, jest.fn()))
     .rejects.toBeInstanceOf(OrderReconciliationRequired);
   expect(start).not.toHaveBeenCalled();
 });
@@ -167,7 +217,7 @@ test('clears the persisted marker only after the server confirms completion', as
     expect(marker.recordOrderId).toHaveBeenCalledWith('confirmed-order-id');
   });
 
-  await createOrderCompletion(marker)(prepare, convert, finish);
+  await createOrderCompletion('draft-one', marker)(prepare, convert, finish);
   expect(marker.clear).toHaveBeenCalledTimes(1);
   expect(await marker.isPending()).toBe(false);
 });
@@ -177,7 +227,7 @@ test('keeps a confirmed sale successful if erasing its marker fails', async () =
   marker.clear.mockRejectedValue(new Error('storage unavailable'));
   const finish = jest.fn().mockResolvedValue(undefined);
 
-  await expect(createOrderCompletion(marker)(prepare, convert, finish)).resolves.toBeUndefined();
+  await expect(createOrderCompletion('draft-one', marker)(prepare, convert, finish)).resolves.toBeUndefined();
   expect(finish).toHaveBeenCalledTimes(1);
   expect(await marker.isPending()).toBe(true);
 });
