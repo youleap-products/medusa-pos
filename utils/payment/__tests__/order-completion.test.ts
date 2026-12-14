@@ -92,14 +92,46 @@ test('another instance can try again after a preparation error', async () => {
 });
 
 test('allows a new attempt after a failure before conversion', async () => {
-  const run = createOrderCompletion('draft-one', createPendingMarker());
+  const marker = createPendingMarker();
+  const run = createOrderCompletion('draft-one', marker);
   const failure = new Error('Draft amount changed');
   const finish = jest.fn().mockResolvedValue(undefined);
 
   await expect(run(() => Promise.reject(failure), convert, finish)).rejects.toBe(failure);
   expect(finish).not.toHaveBeenCalled();
+  expect(marker.markPending).not.toHaveBeenCalled();
   await run(prepare, convert, finish);
   expect(finish).toHaveBeenCalledTimes(1);
+});
+
+test('keeps a draft in reconciliation after preparation observes a converted order', async () => {
+  const marker = createPendingMarker();
+  const start = createOrderCompletion('draft-one', marker);
+  const reconcile = new OrderReconciliationRequired('confirmed-order-id');
+  const convertDraft = jest.fn();
+  const finish = jest.fn();
+
+  await expect(start(() => Promise.reject(reconcile), convertDraft, finish)).rejects.toBe(reconcile);
+  expect(marker.markPending).toHaveBeenCalledTimes(1);
+  expect(marker.recordOrderId).toHaveBeenCalledWith('confirmed-order-id');
+
+  const reopenedCheckout = createOrderCompletion('draft-one', marker);
+  const prepareAgain = jest.fn();
+  await expect(reopenedCheckout(prepareAgain, convertDraft, finish)).rejects.toBeInstanceOf(OrderReconciliationRequired);
+  expect(prepareAgain).not.toHaveBeenCalled();
+  expect(convertDraft).not.toHaveBeenCalled();
+  expect(finish).not.toHaveBeenCalled();
+});
+
+test('maintains the review lock when the converted order reference cannot be saved during preparation', async () => {
+  const marker = createPendingMarker();
+  marker.recordOrderId.mockRejectedValueOnce(new Error('storage unavailable'));
+  const start = createOrderCompletion('draft-one', marker);
+  const reconcile = new OrderReconciliationRequired('confirmed-order-id');
+
+  await expect(start(() => Promise.reject(reconcile), convert, jest.fn())).rejects.toBe(reconcile);
+  await expect(start(prepare, convert, jest.fn())).rejects.toBe(reconcile);
+  await expect(marker.isPending()).resolves.toBe(true);
 });
 
 test.each([undefined, '   '])('never posts payment without a confirmed order ID (%p)', async (orderId) => {

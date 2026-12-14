@@ -57,7 +57,18 @@ export function createOrderCompletion(draftOrderId: string, pending: PendingComp
         throw reconciliationError;
       }
 
-      await prepare();
+      try {
+        await prepare();
+      } catch (error) {
+        if (error instanceof OrderReconciliationRequired) {
+          // The server may already have converted this draft on another device.
+          // Keep subsequent visits in reconciliation even if the next read is stale.
+          reconciliationError = error;
+          await pending.markPending().catch(() => {});
+          if (error.orderId) await pending.recordOrderId(error.orderId).catch(() => {});
+        }
+        throw error;
+      }
 
       // A conversion or payment request can reach the server even if the client gets no confirmation.
       let orderId: string | undefined;
