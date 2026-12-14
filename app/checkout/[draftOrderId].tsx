@@ -528,7 +528,9 @@ export default function CheckoutScreen() {
   const reconciliationRequired = completionPresentation === 'reconcile';
 
   const checkingRecovery = !completeOrder.isPending && !completeOrder.isSuccess;
-  if (checkingRecovery && pendingCompletion.isFetching) return <CheckoutSkeleton />;
+  if (draftOrderId && checkingRecovery && (pendingCompletion.isPending || pendingCompletion.isFetching)) {
+    return <CheckoutSkeleton />;
+  }
 
   if (checkingRecovery && (pendingCompletion.data || pendingCompletion.isError)) {
     return (
