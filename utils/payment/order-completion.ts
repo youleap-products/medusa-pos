@@ -3,13 +3,14 @@ type CompleteOrder = (orderId: string) => Promise<void>;
 type PendingCompletion = {
   isPending: () => Promise<boolean>;
   markPending: () => Promise<void>;
+  recordOrderId: (orderId: string) => Promise<void>;
   clear: () => Promise<void>;
 };
 
 const reconcileMessage = 'Order completion unconfirmed. Reconcile this order before retrying. Do not charge again.';
 
 export class OrderReconciliationRequired extends Error {
-  constructor() {
+  constructor(readonly orderId?: string) {
     super(reconcileMessage);
     this.name = 'OrderReconciliationRequired';
   }
@@ -57,15 +58,17 @@ export function createOrderCompletion(pending: PendingCompletion) {
     }
 
     // A conversion or payment request can reach the server even if the client gets no confirmation.
+    let orderId: string | undefined;
     try {
       await pending.markPending();
-      const orderId = await convert();
-      if (!orderId?.trim()) throw new Error('Missing converted order ID.');
+      orderId = (await convert())?.trim();
+      if (!orderId) throw new Error('Missing converted order ID.');
+      await pending.recordOrderId(orderId);
       await complete(orderId);
       status = 'complete';
     } catch {
       status = 'reconcile';
-      throw new OrderReconciliationRequired();
+      throw new OrderReconciliationRequired(orderId);
     }
 
     // Completion is authoritative. A failed erase leaves a conservative marker

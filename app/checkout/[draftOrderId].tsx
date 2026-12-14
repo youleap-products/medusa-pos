@@ -29,7 +29,7 @@ import { Dialog } from '@/components/ui/Dialog';
 import { Layout } from '@/components/ui/Layout';
 import { Text } from '@/components/ui/Text';
 import { useSettings } from '@/contexts/settings';
-import { getOrderCompletionPresentation } from '@/utils/payment/order-completion';
+import { getOrderCompletionPresentation, OrderReconciliationRequired } from '@/utils/payment/order-completion';
 import { paymentService } from '@/utils/payment/PaymentService';
 import { shortenXfield } from '@/utils/payment/xfield';
 import { hardwareService } from '@/utils/hardware/HardwareService';
@@ -526,6 +526,9 @@ export default function CheckoutScreen() {
   );
   const isConfirmed = completionPresentation === 'confirmed';
   const reconciliationRequired = completionPresentation === 'reconcile';
+  const reconciliationOrderId = completeOrder.error instanceof OrderReconciliationRequired
+    ? completeOrder.error.orderId ?? pendingCompletion.data?.orderId
+    : pendingCompletion.data?.orderId;
 
   const checkingRecovery = !completeOrder.isPending && !completeOrder.isSuccess;
   if (draftOrderId && checkingRecovery && (pendingCompletion.isPending || pendingCompletion.isFetching)) {
@@ -540,6 +543,7 @@ export default function CheckoutScreen() {
           <InfoBanner colorScheme="error">
             Checkout has no confirmed payment outcome. Check the order and terminal before taking another payment.
           </InfoBanner>
+          {reconciliationOrderId && <Text selectable>Order ID: {reconciliationOrderId}</Text>}
           <Button variant="outline" onPress={() => router.replace('/orders')}>
             View orders
           </Button>
@@ -895,6 +899,7 @@ export default function CheckoutScreen() {
             ? 'The order has been placed successfully. You can track the order status on Orders screen.'
             : 'Checkout has no confirmed payment outcome. Check the order and terminal before taking another payment.'}
         </InfoBanner>
+        {!isConfirmed && reconciliationOrderId && <Text selectable>Order ID: {reconciliationOrderId}</Text>}
         {!isDraftOrder && (
           <Button
             className="mb-2"

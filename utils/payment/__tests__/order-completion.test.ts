@@ -12,6 +12,7 @@ function createPendingMarker() {
   return {
     isPending: jest.fn(async () => pending),
     markPending: jest.fn(async () => { pending = true; }),
+    recordOrderId: jest.fn(async (_orderId: string) => {}),
     clear: jest.fn(async () => { pending = false; }),
   };
 }
@@ -62,7 +63,8 @@ test.each([undefined, '   '])('never posts payment without a confirmed order ID 
 });
 
 test('a lost conversion response blocks another conversion', async () => {
-  const run = createOrderCompletion(createPendingMarker());
+  const marker = createPendingMarker();
+  const run = createOrderCompletion(marker);
   const timeout = jest.fn().mockRejectedValue(new Error('timeout'));
   const finish = jest.fn().mockResolvedValue(undefined);
 
@@ -70,6 +72,7 @@ test('a lost conversion response blocks another conversion', async () => {
   await expect(run(prepare, timeout, finish)).rejects.toThrow('Reconcile this order');
   expect(timeout).toHaveBeenCalledTimes(1);
   expect(finish).not.toHaveBeenCalled();
+  expect(marker.recordOrderId).not.toHaveBeenCalled();
 });
 
 test.each([404, 500])('posting error %s leaves checkout for reconciliation', async (status) => {
@@ -120,7 +123,19 @@ test('keeps the marker after a converted order fails to post tenders', async () 
   const marker = createPendingMarker();
   const run = createOrderCompletion(marker);
   await expect(run(prepare, convert, jest.fn().mockRejectedValue({ status: 404 })))
-    .rejects.toBeInstanceOf(OrderReconciliationRequired);
+    .rejects.toMatchObject({ name: 'OrderReconciliationRequired', orderId: 'confirmed-order-id' });
+  expect(marker.recordOrderId).toHaveBeenCalledWith('confirmed-order-id');
+  expect(await marker.isPending()).toBe(true);
+});
+
+test('does not post tenders if the converted order reference cannot be saved', async () => {
+  const marker = createPendingMarker();
+  marker.recordOrderId.mockRejectedValue(new Error('storage unavailable'));
+  const finish = jest.fn();
+
+  await expect(createOrderCompletion(marker)(prepare, convert, finish))
+    .rejects.toMatchObject({ name: 'OrderReconciliationRequired', orderId: 'confirmed-order-id' });
+  expect(finish).not.toHaveBeenCalled();
   expect(await marker.isPending()).toBe(true);
 });
 
@@ -149,6 +164,7 @@ test('clears the persisted marker only after the server confirms completion', as
   const marker = createPendingMarker();
   const finish = jest.fn(async () => {
     expect(await marker.isPending()).toBe(true);
+    expect(marker.recordOrderId).toHaveBeenCalledWith('confirmed-order-id');
   });
 
   await createOrderCompletion(marker)(prepare, convert, finish);

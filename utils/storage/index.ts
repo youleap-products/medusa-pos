@@ -129,21 +129,33 @@ export const draftOrderStorage = {
   },
 };
 
-// A single marker per draft, carrying no tender data. A pending marker survives
-// app restarts and is separate from the current cart pointer.
+// A single marker per draft, carrying only the confirmed order reference when known.
+// It survives app restarts and is separate from the current cart pointer.
 export function orderCompletionStorage(draftOrderId: string) {
   const key = `${KEYS.POS_PENDING_ORDER_COMPLETION}.${draftOrderId}`;
 
+  async function save(value: string): Promise<void> {
+    await kv.set(key, value);
+    // The web adapter can be unavailable. Only proceed with a verified marker.
+    if ((await kv.get(key)) !== value) throw new Error('Could not save checkout recovery state.');
+  }
+
   return {
+    async read(): Promise<{ orderId?: string } | null> {
+      const value = await kv.get(key);
+      if (value === null) return null;
+      const orderId = value.startsWith('order:') ? value.slice('order:'.length).trim() : '';
+      // Older markers and unrecognized nonempty states still block retries.
+      return orderId ? { orderId } : {};
+    },
     async isPending(): Promise<boolean> {
       return (await kv.get(key)) !== null;
     },
-    async markPending(): Promise<void> {
-      await kv.set(key, 'pending');
-      // The web adapter can be unavailable. Never convert without a saved marker.
-      if ((await kv.get(key)) !== 'pending') {
-        throw new Error('Could not save checkout recovery state.');
-      }
+    markPending(): Promise<void> {
+      return save('pending');
+    },
+    recordOrderId(orderId: string): Promise<void> {
+      return save(`order:${orderId}`);
     },
     clear(): Promise<void> {
       return kv.delete(key);

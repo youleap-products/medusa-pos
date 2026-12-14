@@ -563,7 +563,7 @@ export type CompleteDraftOrderInput = {
 export const usePendingOrderCompletion = (draftOrderId: string) =>
   useQuery({
     queryKey: ['pos-order-completion', draftOrderId],
-    queryFn: () => orderCompletionStorage(draftOrderId).isPending(),
+    queryFn: () => orderCompletionStorage(draftOrderId).read(),
     enabled: !!draftOrderId,
     retry: false,
   });
