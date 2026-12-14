@@ -12,11 +12,30 @@ type PendingCompletion = {
 
 const reconcileMessage = 'Order completion unconfirmed. Reconcile this order before retrying. Do not charge again.';
 const activeDrafts = new Set<string>();
+const activeDraftEdits = new Map<string, number>();
 
 export class OrderReconciliationRequired extends Error {
   constructor(readonly orderId?: string, readonly tendersPosted = false) {
     super(reconcileMessage);
     this.name = 'OrderReconciliationRequired';
+  }
+}
+
+export async function editDraftCheckout<T>(
+  draftOrderId: string,
+  pending: Pick<PendingCompletion, 'isPending'>,
+  edit: () => Promise<T>,
+): Promise<T> {
+  if (activeDrafts.has(draftOrderId)) throw new Error('This cart is being finalized or canceled.');
+  activeDraftEdits.set(draftOrderId, (activeDraftEdits.get(draftOrderId) ?? 0) + 1);
+
+  try {
+    if (await pending.isPending().catch(() => true)) throw new OrderReconciliationRequired();
+    return await edit();
+  } finally {
+    const remaining = (activeDraftEdits.get(draftOrderId) ?? 1) - 1;
+    if (remaining > 0) activeDraftEdits.set(draftOrderId, remaining);
+    else activeDraftEdits.delete(draftOrderId);
   }
 }
 
@@ -27,6 +46,7 @@ export async function cancelDraftCheckout(
   clearDraft: () => Promise<void>,
 ): Promise<void> {
   if (activeDrafts.has(draftOrderId)) throw new Error('Order completion is already in progress.');
+  if (activeDraftEdits.has(draftOrderId)) throw new Error('Wait for cart updates before canceling this cart.');
   activeDrafts.add(draftOrderId);
 
   try {
@@ -85,6 +105,7 @@ export function createOrderCompletion(draftOrderId: string, pending: PendingComp
     if (reconciliationError) throw reconciliationError;
     if (completed) throw new Error('This checkout has already completed.');
     if (activeDrafts.has(draftOrderId)) throw new Error('Order completion is already in progress.');
+    if (activeDraftEdits.has(draftOrderId)) throw new Error('Wait for cart updates before completing checkout.');
     activeDrafts.add(draftOrderId);
 
     try {

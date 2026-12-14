@@ -2,6 +2,7 @@ import { FetchError } from '@medusajs/js-sdk';
 import {
   cancelDraftCheckout,
   createOrderCompletion,
+  editDraftCheckout,
   getOrderCompletionPresentation,
   OrderReconciliationRequired,
   requireCompletedOrder,
@@ -20,6 +21,67 @@ function createPendingMarker() {
     clear: jest.fn(async () => { pending = false; }),
   };
 }
+
+test.each([true, false])('blocks edits when recovery is pending (%p) or cannot be read', async (hasMarker) => {
+  const marker = createPendingMarker();
+  if (hasMarker) await marker.markPending();
+  else marker.isPending.mockRejectedValueOnce(new Error('Recovery storage unavailable'));
+  const edit = jest.fn();
+
+  await expect(editDraftCheckout('guarded-edit', marker, edit)).rejects.toBeInstanceOf(OrderReconciliationRequired);
+  expect(edit).not.toHaveBeenCalled();
+});
+
+test('does not edit a draft while checkout finalization is running', async () => {
+  const marker = createPendingMarker();
+  const run = createOrderCompletion('locked-edit', marker);
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const completion = run(() => pending, convert, jest.fn());
+  const edit = jest.fn();
+
+  try {
+    await expect(editDraftCheckout('locked-edit', marker, edit)).rejects.toThrow('being finalized or canceled');
+    expect(edit).not.toHaveBeenCalled();
+    await expect(editDraftCheckout('other-draft', createPendingMarker(), async () => 'updated')).resolves.toBe('updated');
+  } finally {
+    release();
+    await completion;
+  }
+});
+
+test('waits for all edits on a draft before allowing cancellation or finalization', async () => {
+  const marker = createPendingMarker();
+  const run = createOrderCompletion('editing-draft', marker);
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const edit = editDraftCheckout('editing-draft', marker, () => pending);
+  const completeDraft = jest.fn();
+  const deleteDraft = jest.fn();
+
+  try {
+    await expect(editDraftCheckout('editing-draft', marker, async () => 'second edit')).resolves.toBe('second edit');
+    await expect(cancelDraftCheckout('editing-draft', marker, deleteDraft, jest.fn())).rejects.toThrow('cart updates');
+    await expect(run(prepare, completeDraft, jest.fn())).rejects.toThrow('cart updates');
+    expect(deleteDraft).not.toHaveBeenCalled();
+    expect(completeDraft).not.toHaveBeenCalled();
+  } finally {
+    release();
+    await edit;
+  }
+
+  await expect(run(prepare, convert, jest.fn())).resolves.toBeUndefined();
+});
+
+test('a failed edit releases the guard for a subsequent checkout', async () => {
+  const marker = createPendingMarker();
+  const run = createOrderCompletion('failed-edit', marker);
+
+  await expect(editDraftCheckout('failed-edit', marker, () => Promise.reject(new Error('Edit unavailable'))))
+    .rejects.toThrow('Edit unavailable');
+
+  await expect(run(prepare, convert, jest.fn())).resolves.toBeUndefined();
+});
 
 test('preserves the active cart until Medusa confirms cancellation', async () => {
   const clear = jest.fn();

@@ -1,6 +1,7 @@
 import {
   cancelDraftCheckout,
   createOrderCompletion,
+  editDraftCheckout,
   OrderReconciliationRequired,
   requireCompletedOrder,
 } from '@/utils/payment/order-completion';
@@ -82,6 +83,15 @@ const useGetOrSetDraftOrderId = () => {
 
     return newDraftOrder.draft_order.id;
   }, [getOrSetDefaultCustomer, sdk, settings.data?.region?.id, settings.data?.sales_channel?.id]);
+};
+
+const useGuardedDraftOrderEdit = () => {
+  const getOrSetDraftOrderId = useGetOrSetDraftOrderId();
+
+  return async <T,>(edit: (draftOrderId: string) => Promise<T>): Promise<T> => {
+    const draftOrderId = await getOrSetDraftOrderId();
+    return editDraftCheckout(draftOrderId, orderCompletionStorage(draftOrderId), () => edit(draftOrderId));
+  };
 };
 
 export const useDraftOrderOrOrder = (draftOrderId: string) => {
@@ -173,19 +183,18 @@ export const useAddToDraftOrder = (
 ) => {
   const sdk = useMedusaSdk();
   const queryClient = useQueryClient();
-  const getOrSetDraftOrderId = useGetOrSetDraftOrderId();
+  const editDraftOrder = useGuardedDraftOrderEdit();
 
   return useMutation({
     mutationKey: ['draft-order', 'items', 'add'],
-    mutationFn: async (items: AdminAddDraftOrderItems) => {
-      const draftOrderId = await getOrSetDraftOrderId();
+    mutationFn: (items: AdminAddDraftOrderItems) => editDraftOrder(async (draftOrderId) => {
       await sdk.admin.draftOrder.beginEdit(draftOrderId);
       await sdk.admin.draftOrder.addItems(draftOrderId, items).catch(async (error) => {
         await sdk.admin.draftOrder.cancelEdit(draftOrderId);
         throw error;
       });
       return sdk.admin.draftOrder.confirmEdit(draftOrderId);
-    },
+    }),
     ...options,
     onSettled: async (...args) => {
       if (queryClient.isMutating({ mutationKey: ['draft-order'], exact: false }) === 1) {
@@ -233,7 +242,7 @@ export const useUpdateDraftOrderItem = (
 ) => {
   const sdk = useMedusaSdk();
   const queryClient = useQueryClient();
-  const getOrSetDraftOrderId = useGetOrSetDraftOrderId();
+  const editDraftOrder = useGuardedDraftOrderEdit();
 
   return useMutation({
     mutationKey: ['draft-order', 'items', 'update'],
@@ -294,16 +303,17 @@ export const useUpdateDraftOrderItem = (
           }
 
           // Perform the actual update
-          const draftOrderId = await getOrSetDraftOrderId();
-          await sdk.admin.draftOrder.beginEdit(draftOrderId);
+          await editDraftOrder(async (draftOrderId) => {
+            await sdk.admin.draftOrder.beginEdit(draftOrderId);
 
-          try {
-            await sdk.admin.draftOrder.updateItem(draftOrderId, item.id, item.update);
-            await sdk.admin.draftOrder.confirmEdit(draftOrderId);
-          } catch (error) {
-            await sdk.admin.draftOrder.cancelEdit(draftOrderId);
-            throw error;
-          }
+            try {
+              await sdk.admin.draftOrder.updateItem(draftOrderId, item.id, item.update);
+              await sdk.admin.draftOrder.confirmEdit(draftOrderId);
+            } catch (error) {
+              await sdk.admin.draftOrder.cancelEdit(draftOrderId);
+              throw error;
+            }
+          });
         })
         .catch((error) => {
           // Only reject if not aborted (aborted updates should resolve silently)
@@ -393,12 +403,11 @@ export const useAddPromotion = (
 ) => {
   const sdk = useMedusaSdk();
   const queryClient = useQueryClient();
-  const getOrSetDraftOrderId = useGetOrSetDraftOrderId();
+  const editDraftOrder = useGuardedDraftOrderEdit();
 
   return useMutation({
     mutationKey: ['draft-order', 'promotions', 'add'],
-    mutationFn: async (promotionCode: string) => {
-      const draftOrderId = await getOrSetDraftOrderId();
+    mutationFn: (promotionCode: string) => editDraftOrder(async (draftOrderId) => {
       await sdk.admin.draftOrder.beginEdit(draftOrderId);
       await sdk.admin.draftOrder
         .addPromotions(draftOrderId, {
@@ -409,7 +418,7 @@ export const useAddPromotion = (
           throw error;
         });
       return sdk.admin.draftOrder.confirmEdit(draftOrderId);
-    },
+    }),
     ...options,
     onSettled: async (...args) => {
       if (queryClient.isMutating({ mutationKey: ['draft-order'], exact: false }) === 1) {
@@ -436,12 +445,11 @@ export const useRemovePromotion = (
 ) => {
   const sdk = useMedusaSdk();
   const queryClient = useQueryClient();
-  const getOrSetDraftOrderId = useGetOrSetDraftOrderId();
+  const editDraftOrder = useGuardedDraftOrderEdit();
 
   return useMutation({
     mutationKey: ['draft-order', 'promotions', 'remove'],
-    mutationFn: async (promotionCode: string) => {
-      const draftOrderId = await getOrSetDraftOrderId();
+    mutationFn: (promotionCode: string) => editDraftOrder(async (draftOrderId) => {
       await sdk.admin.draftOrder.beginEdit(draftOrderId);
       await sdk.admin.draftOrder
         .removePromotions(draftOrderId, {
@@ -452,7 +460,7 @@ export const useRemovePromotion = (
           throw error;
         });
       return sdk.admin.draftOrder.confirmEdit(draftOrderId);
-    },
+    }),
     ...options,
     onSettled: async (...args) => {
       if (queryClient.isMutating({ mutationKey: ['draft-order'], exact: false }) === 1) {
@@ -479,12 +487,11 @@ export const useUpdateDraftOrderCustomer = (
 ) => {
   const sdk = useMedusaSdk();
   const queryClient = useQueryClient();
-  const getOrSetDraftOrderId = useGetOrSetDraftOrderId();
+  const editDraftOrder = useGuardedDraftOrderEdit();
 
   return useMutation({
     mutationKey: ['draft-order', 'customer', 'update'],
-    mutationFn: async (data) => {
-      const draftOrderId = await getOrSetDraftOrderId();
+    mutationFn: (data) => editDraftOrder(async (draftOrderId) => {
       await sdk.admin.draftOrder.beginEdit(draftOrderId);
       await sdk.admin.draftOrder
         .update(draftOrderId, { customer_id: data?.id, email: data?.email })
@@ -493,7 +500,7 @@ export const useUpdateDraftOrderCustomer = (
           throw error;
         });
       return sdk.admin.draftOrder.confirmEdit(draftOrderId);
-    },
+    }),
     ...options,
     onMutate(data) {
       options?.onMutate?.(data);
