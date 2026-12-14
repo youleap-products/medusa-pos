@@ -29,11 +29,22 @@ test('reads a pending reference after reopening the same draft and keeps other d
   await expect(original.read()).resolves.toBeNull();
 });
 
-test.each(['pending', 'unknown-old-value', 'order:   '])('keeps a pending guard with no known order for %p', async (value) => {
+test.each(['pending', 'unknown-old-value', 'order:   ', 'tenders-posted:   '])('keeps a pending guard with no known order for %p', async (value) => {
   get.mockResolvedValue(value);
   const recovery = orderCompletionStorage('draft_one');
   await expect(recovery.read()).resolves.toEqual({});
   await expect(recovery.isPending()).resolves.toBe(true);
+});
+
+test('rediscovers acknowledged tender posting without clearing the recovery guard', async () => {
+  const recovery = orderCompletionStorage('draft_one');
+  await recovery.markPending();
+  await recovery.recordOrderId('order_one');
+  await recovery.recordTenderPosting('order_one');
+
+  const reopened = orderCompletionStorage('draft_one');
+  await expect(reopened.read()).resolves.toEqual({ orderId: 'order_one', tendersPosted: true });
+  await expect(reopened.isPending()).resolves.toBe(true);
 });
 
 test('requires read-back of the converted order reference before recording payment', async () => {

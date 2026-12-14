@@ -141,9 +141,13 @@ export function orderCompletionStorage(draftOrderId: string) {
   }
 
   return {
-    async read(): Promise<{ orderId?: string } | null> {
+    async read(): Promise<{ orderId?: string; tendersPosted?: true } | null> {
       const value = await kv.get(key);
       if (value === null) return null;
+      if (value.startsWith('tenders-posted:')) {
+        const orderId = value.slice('tenders-posted:'.length).trim();
+        return orderId ? { orderId, tendersPosted: true } : {};
+      }
       const orderId = value.startsWith('order:') ? value.slice('order:'.length).trim() : '';
       // Older markers and unrecognized nonempty states still block retries.
       return orderId ? { orderId } : {};
@@ -156,6 +160,9 @@ export function orderCompletionStorage(draftOrderId: string) {
     },
     recordOrderId(orderId: string): Promise<void> {
       return save(`order:${orderId}`);
+    },
+    recordTenderPosting(orderId: string): Promise<void> {
+      return save(`tenders-posted:${orderId}`);
     },
     clear(): Promise<void> {
       return kv.delete(key);

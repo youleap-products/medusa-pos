@@ -1,9 +1,10 @@
-type CompleteOrder = (orderId: string) => Promise<void>;
+type CompleteOrder = (orderId: string, acknowledgeTenderPosting: () => Promise<void>) => Promise<void>;
 
 type PendingCompletion = {
   isPending: () => Promise<boolean>;
   markPending: () => Promise<void>;
   recordOrderId: (orderId: string) => Promise<void>;
+  recordTenderPosting: (orderId: string) => Promise<void>;
   clear: () => Promise<void>;
 };
 
@@ -11,7 +12,7 @@ const reconcileMessage = 'Order completion unconfirmed. Reconcile this order bef
 const activeDrafts = new Set<string>();
 
 export class OrderReconciliationRequired extends Error {
-  constructor(readonly orderId?: string) {
+  constructor(readonly orderId?: string, readonly tendersPosted = false) {
     super(reconcileMessage);
     this.name = 'OrderReconciliationRequired';
   }
@@ -32,15 +33,16 @@ export function getOrderCompletionPresentation(
  * Coordinate checkout on this device. The server still owns tender recovery and cross-device consistency.
  */
 export function createOrderCompletion(draftOrderId: string, pending: PendingCompletion) {
-  let status: 'idle' | 'reconcile' | 'complete' = 'idle';
+  let completed = false;
+  let reconciliationError: OrderReconciliationRequired | undefined;
 
   return async function completeOrder(
     prepare: () => Promise<void>,
     convert: () => Promise<string | undefined>,
     complete: CompleteOrder,
   ) {
-    if (status === 'reconcile') throw new OrderReconciliationRequired();
-    if (status === 'complete') throw new Error('This checkout has already completed.');
+    if (reconciliationError) throw reconciliationError;
+    if (completed) throw new Error('This checkout has already completed.');
     if (activeDrafts.has(draftOrderId)) throw new Error('Order completion is already in progress.');
     activeDrafts.add(draftOrderId);
 
@@ -48,24 +50,31 @@ export function createOrderCompletion(draftOrderId: string, pending: PendingComp
       try {
         if (await pending.isPending()) throw new OrderReconciliationRequired();
       } catch {
-        status = 'reconcile';
-        throw new OrderReconciliationRequired();
+        reconciliationError = new OrderReconciliationRequired();
+        throw reconciliationError;
       }
 
       await prepare();
 
       // A conversion or payment request can reach the server even if the client gets no confirmation.
       let orderId: string | undefined;
+      let tendersPosted = false;
       try {
         await pending.markPending();
         orderId = (await convert())?.trim();
         if (!orderId) throw new Error('Missing converted order ID.');
         await pending.recordOrderId(orderId);
-        await complete(orderId);
-        status = 'complete';
+        const confirmedOrderId = orderId;
+        await complete(confirmedOrderId, async () => {
+          tendersPosted = true;
+          // A more specific local marker cannot undo an acknowledged server write.
+          // If storage fails, the existing unknown-outcome guard still protects recovery.
+          await pending.recordTenderPosting(confirmedOrderId).catch(() => {});
+        });
+        completed = true;
       } catch {
-        status = 'reconcile';
-        throw new OrderReconciliationRequired(orderId);
+        reconciliationError = new OrderReconciliationRequired(orderId, tendersPosted);
+        throw reconciliationError;
       }
 
       // Completion is authoritative. A failed erase leaves a conservative marker

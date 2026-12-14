@@ -531,6 +531,11 @@ export default function CheckoutScreen() {
   const reconciliationOrderId = completeOrder.error instanceof OrderReconciliationRequired
     ? completeOrder.error.orderId ?? pendingCompletion.data?.orderId
     : pendingCompletion.data?.orderId;
+  const tendersPosted = pendingCompletion.data?.tendersPosted ||
+    (completeOrder.error instanceof OrderReconciliationRequired && completeOrder.error.tendersPosted);
+  const reconciliationMessage = tendersPosted
+    ? 'Payment recording was acknowledged, but order completion is unconfirmed. Check the order before taking another payment.'
+    : 'Checkout has no confirmed payment outcome. Check the order and terminal before taking another payment.';
 
   const checkingRecovery = !completeOrder.isPending && !completeOrder.isSuccess;
   if (draftOrderId && checkingRecovery && (completingDraft || pendingCompletion.isPending || pendingCompletion.isFetching)) {
@@ -543,7 +548,7 @@ export default function CheckoutScreen() {
         <Text className="text-4xl">Check payment status</Text>
         <View className="flex-1 items-center justify-center gap-4">
           <InfoBanner colorScheme="error">
-            Checkout has no confirmed payment outcome. Check the order and terminal before taking another payment.
+            {reconciliationMessage}
           </InfoBanner>
           {reconciliationOrderId && <Text selectable>Order ID: {reconciliationOrderId}</Text>}
           <Button variant="outline" onPress={() => router.replace('/orders')}>
@@ -899,7 +904,7 @@ export default function CheckoutScreen() {
         <InfoBanner colorScheme={isConfirmed ? 'success' : 'error'} className="mb-4">
           {isConfirmed
             ? 'The order has been placed successfully. You can track the order status on Orders screen.'
-            : 'Checkout has no confirmed payment outcome. Check the order and terminal before taking another payment.'}
+            : reconciliationMessage}
         </InfoBanner>
         {!isConfirmed && reconciliationOrderId && <Text selectable>Order ID: {reconciliationOrderId}</Text>}
         {!isDraftOrder && (

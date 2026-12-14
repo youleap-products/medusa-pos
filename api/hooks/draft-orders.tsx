@@ -665,7 +665,7 @@ export const useCompleteDraftOrder = (
           const { order } = await sdk.admin.draftOrder.convertToOrder(draftOrderId);
           return order?.id;
         },
-        async (orderId) => {
+        async (orderId, acknowledgeTenderPosting) => {
           // Never substitute a generic paid flag for the provider ledger.
           await recordPayments(() =>
             sdk.client.fetch(`/admin/orders/${orderId}/pos-payments`, {
@@ -673,6 +673,7 @@ export const useCompleteDraftOrder = (
               body: { tenders },
             }),
           );
+          await acknowledgeTenderPosting();
 
           // Stash the cashier's chosen shipping option in order metadata so
           // `useFulfillOrder` can pass it to `createFulfillment.shipping_option_id`

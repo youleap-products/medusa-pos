@@ -13,6 +13,7 @@ function createPendingMarker() {
     isPending: jest.fn(async () => pending),
     markPending: jest.fn(async () => { pending = true; }),
     recordOrderId: jest.fn(async (_orderId: string) => {}),
+    recordTenderPosting: jest.fn(async (_orderId: string) => {}),
     clear: jest.fn(async () => { pending = false; }),
   };
 }
@@ -24,7 +25,7 @@ test('passes the confirmed order to payment recording and refuses a second compl
   await run(prepare, convert, finish);
   await expect(run(prepare, convert, finish)).rejects.toThrow('already completed');
   expect(finish).toHaveBeenCalledTimes(1);
-  expect(finish).toHaveBeenCalledWith('confirmed-order-id');
+  expect(finish).toHaveBeenCalledWith('confirmed-order-id', expect.any(Function));
 });
 
 test('prevents a concurrent completion while preparation is pending', async () => {
@@ -173,9 +174,40 @@ test('keeps the marker after a converted order fails to post tenders', async () 
   const marker = createPendingMarker();
   const run = createOrderCompletion('draft-one', marker);
   await expect(run(prepare, convert, jest.fn().mockRejectedValue({ status: 404 })))
-    .rejects.toMatchObject({ name: 'OrderReconciliationRequired', orderId: 'confirmed-order-id' });
+    .rejects.toMatchObject({ name: 'OrderReconciliationRequired', orderId: 'confirmed-order-id', tendersPosted: false });
   expect(marker.recordOrderId).toHaveBeenCalledWith('confirmed-order-id');
+  expect(marker.recordTenderPosting).not.toHaveBeenCalled();
   expect(await marker.isPending()).toBe(true);
+});
+
+test('retains acknowledged tender posting when order completion fails', async () => {
+  const marker = createPendingMarker();
+  const run = createOrderCompletion('draft-one', marker);
+  const finish = jest.fn(async (_id: string, acknowledge: () => Promise<void>) => {
+    await acknowledge();
+    throw new Error('completion response lost');
+  });
+  const recovery = { orderId: 'confirmed-order-id', tendersPosted: true };
+
+  await expect(run(prepare, convert, finish)).rejects.toMatchObject(recovery);
+  await expect(run(prepare, convert, finish)).rejects.toMatchObject(recovery);
+  expect(finish).toHaveBeenCalledTimes(1);
+  expect(marker.recordTenderPosting).toHaveBeenCalledWith('confirmed-order-id');
+  expect(marker.clear).not.toHaveBeenCalled();
+});
+
+test('an unavailable tender acknowledgement marker does not stop authoritative completion', async () => {
+  const marker = createPendingMarker();
+  marker.recordTenderPosting.mockRejectedValue(new Error('storage unavailable'));
+  const finalize = jest.fn();
+
+  await createOrderCompletion('draft-one', marker)(prepare, convert, async (_id, acknowledge) => {
+    await acknowledge();
+    finalize();
+  });
+
+  expect(finalize).toHaveBeenCalledTimes(1);
+  expect(marker.clear).toHaveBeenCalledTimes(1);
 });
 
 test('does not post tenders if the converted order reference cannot be saved', async () => {
