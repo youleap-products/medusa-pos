@@ -521,28 +521,31 @@ export default function CheckoutScreen() {
   );
 
   const isDraftOrder = draftOrder.data?.status === 'draft';
+  const recovery = draftOrderId && (completingDraft || pendingCompletion.isPending || pendingCompletion.isFetching)
+    ? 'checking'
+    : pendingCompletion.data || pendingCompletion.isError
+      ? 'blocked'
+      : 'clear';
   const completionPresentation = getOrderCompletionPresentation(
-    isDraftOrder,
+    draftOrder.data && isDraftOrder,
     completeOrder.status,
     completeOrder.error,
+    recovery,
   );
-  const isConfirmed = completionPresentation === 'confirmed';
-  const reconciliationRequired = completionPresentation === 'reconcile';
-  const reconciliationOrderId = completeOrder.error instanceof OrderReconciliationRequired
-    ? completeOrder.error.orderId ?? pendingCompletion.data?.orderId
-    : pendingCompletion.data?.orderId;
+  const reportedOrderId = completeOrder.error instanceof OrderReconciliationRequired
+    ? completeOrder.error.orderId
+    : undefined;
+  const reconciliationOrderId = reportedOrderId ?? pendingCompletion.data?.orderId ??
+    (isDraftOrder ? undefined : draftOrder.data?.id);
   const tendersPosted = pendingCompletion.data?.tendersPosted ||
     (completeOrder.error instanceof OrderReconciliationRequired && completeOrder.error.tendersPosted);
   const reconciliationMessage = tendersPosted
     ? 'Payment recording was acknowledged, but order completion is unconfirmed. Check the order before taking another payment.'
     : 'Checkout has no confirmed payment outcome. Check the order and terminal before taking another payment.';
 
-  const checkingRecovery = !completeOrder.isPending && !completeOrder.isSuccess;
-  if (draftOrderId && checkingRecovery && (completingDraft || pendingCompletion.isPending || pendingCompletion.isFetching)) {
-    return <CheckoutSkeleton />;
-  }
+  if (completionPresentation === 'checking') return <CheckoutSkeleton />;
 
-  if (checkingRecovery && (pendingCompletion.data || pendingCompletion.isError)) {
+  if (completionPresentation === 'reconcile') {
     return (
       <Layout>
         <Text className="text-4xl">Check payment status</Text>
@@ -550,7 +553,11 @@ export default function CheckoutScreen() {
           <InfoBanner colorScheme="error">
             {reconciliationMessage}
           </InfoBanner>
-          {reconciliationOrderId && <Text selectable>Order ID: {reconciliationOrderId}</Text>}
+          {reconciliationOrderId ? (
+            <Text selectable>Order ID: {reconciliationOrderId}</Text>
+          ) : draftOrderId ? (
+            <Text selectable>Draft ID: {draftOrderId}</Text>
+          ) : null}
           <Button variant="outline" onPress={() => router.replace('/orders')}>
             View orders
           </Button>
@@ -754,7 +761,7 @@ export default function CheckoutScreen() {
                         <Text className="text-sm font-medium">{fmt(tender.amount)}</Text>
                         <TouchableOpacity
                           onPress={() => handleRemoveTender(tender)}
-                          disabled={completeOrder.isPending || reconciliationRequired}
+                          disabled={completeOrder.isPending}
                           hitSlop={8}
                         >
                           <Trash2 size={18} />
@@ -816,7 +823,7 @@ export default function CheckoutScreen() {
                   <Button
                     className="flex-1"
                     onPress={handleCompleteSale}
-                    disabled={!isDraftOrder || completeOrder.isPending || reconciliationRequired}
+                    disabled={!isDraftOrder || completeOrder.isPending}
                     isPending={completeOrder.isPending}
                   >
                     Complete sale
@@ -825,7 +832,7 @@ export default function CheckoutScreen() {
                   <Button
                     className="flex-1"
                     onPress={handleAddTender}
-                    disabled={!isDraftOrder || completeOrder.isPending || reconciliationRequired || parseAmountInput() <= 0}
+                    disabled={!isDraftOrder || completeOrder.isPending || parseAmountInput() <= 0}
                   >
                     Add {selectedMethod === 'cash' ? 'cash' : 'card'}
                   </Button>
@@ -892,21 +899,18 @@ export default function CheckoutScreen() {
       </Dialog>
 
       <Dialog
-        visible={completionPresentation !== 'checkout' && pathName === `/checkout/${draftOrderId}`}
+        visible={completionPresentation === 'confirmed' && pathName === `/checkout/${draftOrderId}`}
         showCloseButton={false}
         dismissOnOverlayPress={false}
         onRequestClose={(event) => event.preventDefault()}
         onOverlayPress={(event) => event.preventDefault()}
         onCloseIconPress={(event) => event.preventDefault()}
-        title={isConfirmed ? 'Order confirmed!' : 'Check payment status'}
+        title="Order confirmed!"
         contentClassName="flex-shrink"
       >
-        <InfoBanner colorScheme={isConfirmed ? 'success' : 'error'} className="mb-4">
-          {isConfirmed
-            ? 'The order has been placed successfully. You can track the order status on Orders screen.'
-            : reconciliationMessage}
+        <InfoBanner colorScheme="success" className="mb-4">
+          The order has been placed successfully. You can track the order status on Orders screen.
         </InfoBanner>
-        {!isConfirmed && reconciliationOrderId && <Text selectable>Order ID: {reconciliationOrderId}</Text>}
         {!isDraftOrder && (
           <Button
             className="mb-2"

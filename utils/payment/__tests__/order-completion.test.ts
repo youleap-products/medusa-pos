@@ -135,13 +135,24 @@ test.each([404, 500])('posting error %s leaves checkout for reconciliation', asy
   expect(finish).toHaveBeenCalledTimes(1);
 });
 
-test('shows confirmation only after checkout succeeds and the order is no longer a draft', () => {
+test('keeps checkout locked when a successful response is followed by draft status', () => {
   expect(getOrderCompletionPresentation(false, 'success', null)).toBe('confirmed');
-  expect(getOrderCompletionPresentation(true, 'success', null)).toBe('checkout');
+  expect(getOrderCompletionPresentation(true, 'success', null)).toBe('reconcile');
 });
 
 test('waits for settlement while a converted order is still being finalized', () => {
-  expect(getOrderCompletionPresentation(false, 'pending', null)).toBe('checkout');
+  expect(getOrderCompletionPresentation(false, 'pending', null)).toBe('checking');
+});
+
+test('keeps checkout controls hidden until recovery storage is checked', () => {
+  expect(getOrderCompletionPresentation(true, 'idle', null, 'checking')).toBe('checking');
+  expect(getOrderCompletionPresentation(true, 'idle', null, 'blocked')).toBe('reconcile');
+  expect(getOrderCompletionPresentation(undefined, 'idle', null, 'blocked')).toBe('reconcile');
+  expect(getOrderCompletionPresentation(undefined, 'idle', null, 'clear')).toBe('checkout');
+});
+
+test('a stale recovery marker does not replace a confirmed order', () => {
+  expect(getOrderCompletionPresentation(false, 'success', null, 'blocked')).toBe('confirmed');
 });
 
 test('reopening a converted order does not assert that checkout succeeded', () => {

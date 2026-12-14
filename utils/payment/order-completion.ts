@@ -19,14 +19,17 @@ export class OrderReconciliationRequired extends Error {
 }
 
 export function getOrderCompletionPresentation(
-  isDraftOrder: boolean,
+  isDraftOrder: boolean | undefined,
   status: 'idle' | 'pending' | 'error' | 'success',
   error: Error | null,
-): 'checkout' | 'confirmed' | 'reconcile' {
-  if (status === 'pending') return 'checkout';
-  if (error instanceof OrderReconciliationRequired) return 'reconcile';
-  if (isDraftOrder) return 'checkout';
-  return status === 'success' ? 'confirmed' : 'reconcile';
+  recovery: 'checking' | 'blocked' | 'clear' = 'clear',
+): 'checkout' | 'checking' | 'confirmed' | 'reconcile' {
+  if (status === 'success') return isDraftOrder === false ? 'confirmed' : 'reconcile';
+  if (status === 'pending' || recovery === 'checking') return 'checking';
+  if (recovery === 'blocked' || error instanceof OrderReconciliationRequired || isDraftOrder === false) {
+    return 'reconcile';
+  }
+  return 'checkout';
 }
 
 /**
