@@ -1,3 +1,6 @@
+import { uuid } from 'expo-modules-core';
+import { kv } from '@/utils/storage/kv';
+import { attemptGuard } from '@/utils/payment/attempts';
 import { confirmRemoval, needsReview } from '@/utils/payment/safety';
 import { Alert } from 'react-native';
 import { useCustomers } from '@/api/hooks/customers';
@@ -42,6 +45,8 @@ import { ActivityIndicator, Image, Pressable, TextInput, TouchableOpacity, View 
 import * as z from 'zod/v4';
 
 type AddTenderState = 'idle' | 'charging' | 'failed';
+
+const attempts = attemptGuard(kv, paymentService, () => uuid.v4().replace(/-/g, '').slice(-19));
 
 interface PaymentError {
   code?: string;
@@ -422,22 +427,20 @@ export default function CheckoutScreen() {
     // record only what was applied to the sale.
     const amount = Math.min(requested, remaining);
 
-    if (selectedMethod === 'cash') {
-      await hardwareService.openCashDrawer();
-      addTender({ method: 'cash', amount });
-      return;
-    }
-
     charging.current = true;
     setChargingAmount(amount);
     setAddState('charging');
     setAddError({});
 
     try {
-      const result = await paymentService.charge({
-        amount,
-        orderId: shortenXfield(draftOrderId),
-      });
+      const known = tenders.flatMap(t => t.caspit_uid ? [t.caspit_uid] : []);
+      const result = await attempts.tender(draftOrderId, known, amount, selectedMethod);
+      if (selectedMethod === 'cash') {
+        await hardwareService.openCashDrawer();
+        addTender({ method: 'cash', amount });
+        setAddState('idle');
+        return;
+      }
       if (needsReview(result)) {
         setAddState('idle');
         return requireReview();
@@ -465,7 +468,7 @@ export default function CheckoutScreen() {
     } finally {
       charging.current = false;
     }
-  }, [draftOrderId, parseAmountInput, remaining, selectedMethod, addTender]);
+  }, [draftOrderId, parseAmountInput, remaining, selectedMethod, addTender, tenders]);
 
   const handleRemoveTender = React.useCallback(
     async (tender: Tender) => {
@@ -483,6 +486,7 @@ export default function CheckoutScreen() {
               tranType: '1',
             }),
           );
+          if (tender.caspit_uid) await attempts.clearedVoid(draftOrderId, tender.caspit_uid);
         }
         removeTender(tender.id);
       } catch {
@@ -506,9 +510,14 @@ export default function CheckoutScreen() {
     const tenderPayload = tenders.map(({ id: _id, ...rest }) => rest);
     completeOrder.mutate(
       { tenders: tenderPayload, shippingOptionId },
-      { onSuccess: () => hardwareService.printReceipt(buildReceiptData(tenders)) },
+      {
+        onSuccess: () => {
+          void attempts.completed(draftOrderId).catch(() => console.warn('Payment journal cleanup failed'));
+          return hardwareService.printReceipt(buildReceiptData(tenders));
+        },
+      },
     );
-  }, [isSettled, tenders, shippingOptionId, completeOrder, buildReceiptData]);
+  }, [isSettled, tenders, shippingOptionId, completeOrder, buildReceiptData, draftOrderId]);
 
   const renderItem = React.useCallback<ListRenderItem<AdminOrderLineItem>>(
     ({ item }) => <DraftOrderItem item={item} />,
