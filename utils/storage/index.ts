@@ -129,6 +129,28 @@ export const draftOrderStorage = {
   },
 };
 
+// A single marker per draft, carrying no tender data. A pending marker survives
+// app restarts and is separate from the current cart pointer.
+export function orderCompletionStorage(draftOrderId: string) {
+  const key = `${KEYS.POS_PENDING_ORDER_COMPLETION}.${draftOrderId}`;
+
+  return {
+    async isPending(): Promise<boolean> {
+      return (await kv.get(key)) !== null;
+    },
+    async markPending(): Promise<void> {
+      await kv.set(key, 'pending');
+      // The web adapter can be unavailable. Never convert without a saved marker.
+      if ((await kv.get(key)) !== 'pending') {
+        throw new Error('Could not save checkout recovery state.');
+      }
+    },
+    clear(): Promise<void> {
+      return kv.delete(key);
+    },
+  };
+}
+
 // ─── Hardware (printer / cash drawer toggles, JSON-serialized blob) ─────────
 
 export const hardwareStorage = {

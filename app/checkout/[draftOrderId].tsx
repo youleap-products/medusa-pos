@@ -8,6 +8,7 @@ import {
   useCurrentDraftOrder,
   useDraftOrderOrOrder,
   useDraftOrderPromotions,
+  usePendingOrderCompletion,
   useRemovePromotion,
   useUpdateDraftOrderCustomer,
 } from '@/api/hooks/draft-orders';
@@ -306,6 +307,7 @@ export default function CheckoutScreen() {
   const draftOrder = useDraftOrderOrOrder(draftOrderId);
   const currentDraftOrder = useCurrentDraftOrder();
   const completeOrder = useCompleteDraftOrder(draftOrderId);
+  const pendingCompletion = usePendingOrderCompletion(draftOrderId);
 
   const addPromotion = useAddPromotion();
   const removePromotion = useRemovePromotion();
@@ -524,6 +526,25 @@ export default function CheckoutScreen() {
   );
   const isConfirmed = completionPresentation === 'confirmed';
   const reconciliationRequired = completionPresentation === 'reconcile';
+
+  const checkingRecovery = !completeOrder.isPending && !completeOrder.isSuccess;
+  if (checkingRecovery && pendingCompletion.isFetching) return <CheckoutSkeleton />;
+
+  if (checkingRecovery && (pendingCompletion.data || pendingCompletion.isError)) {
+    return (
+      <Layout>
+        <Text className="text-4xl">Check payment status</Text>
+        <View className="flex-1 items-center justify-center gap-4">
+          <InfoBanner colorScheme="error">
+            Checkout has no confirmed payment outcome. Check the order and terminal before taking another payment.
+          </InfoBanner>
+          <Button variant="outline" onPress={() => router.replace('/orders')}>
+            View orders
+          </Button>
+        </View>
+      </Layout>
+    );
+  }
 
   if (draftOrder.isLoading || settings.isLoading) return <CheckoutSkeleton />;
 

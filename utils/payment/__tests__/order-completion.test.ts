@@ -7,8 +7,17 @@ import {
 const prepare = async () => {};
 const convert = async () => 'confirmed-order-id';
 
+function createPendingMarker() {
+  let pending = false;
+  return {
+    isPending: jest.fn(async () => pending),
+    markPending: jest.fn(async () => { pending = true; }),
+    clear: jest.fn(async () => { pending = false; }),
+  };
+}
+
 test('passes the confirmed order to payment recording and refuses a second completion', async () => {
-  const run = createOrderCompletion();
+  const run = createOrderCompletion(createPendingMarker());
   const finish = jest.fn().mockResolvedValue(undefined);
 
   await run(prepare, convert, finish);
@@ -18,10 +27,11 @@ test('passes the confirmed order to payment recording and refuses a second compl
 });
 
 test('prevents a concurrent completion while preparation is pending', async () => {
-  const run = createOrderCompletion();
+  const run = createOrderCompletion(createPendingMarker());
   const finish = jest.fn().mockResolvedValue(undefined);
   let release!: () => void;
-  const first = run(() => new Promise<void>((resolve) => { release = resolve; }), convert, finish);
+  const preparation = new Promise<void>((resolve) => { release = resolve; });
+  const first = run(() => preparation, convert, finish);
 
   await expect(run(prepare, convert, finish)).rejects.toThrow('already in progress');
   release();
@@ -30,7 +40,7 @@ test('prevents a concurrent completion while preparation is pending', async () =
 });
 
 test('allows a new attempt after a failure before conversion', async () => {
-  const run = createOrderCompletion();
+  const run = createOrderCompletion(createPendingMarker());
   const failure = new Error('Draft amount changed');
   const finish = jest.fn().mockResolvedValue(undefined);
 
@@ -41,7 +51,7 @@ test('allows a new attempt after a failure before conversion', async () => {
 });
 
 test.each([undefined, '   '])('never posts payment without a confirmed order ID (%p)', async (orderId) => {
-  const run = createOrderCompletion();
+  const run = createOrderCompletion(createPendingMarker());
   const finish = jest.fn().mockResolvedValue(undefined);
   const missingId = jest.fn().mockResolvedValue(orderId);
 
@@ -52,7 +62,7 @@ test.each([undefined, '   '])('never posts payment without a confirmed order ID 
 });
 
 test('a lost conversion response blocks another conversion', async () => {
-  const run = createOrderCompletion();
+  const run = createOrderCompletion(createPendingMarker());
   const timeout = jest.fn().mockRejectedValue(new Error('timeout'));
   const finish = jest.fn().mockResolvedValue(undefined);
 
@@ -63,7 +73,7 @@ test('a lost conversion response blocks another conversion', async () => {
 });
 
 test.each([404, 500])('posting error %s leaves checkout for reconciliation', async (status) => {
-  const run = createOrderCompletion();
+  const run = createOrderCompletion(createPendingMarker());
   const finish = jest.fn().mockRejectedValue({ status });
 
   await expect(run(prepare, convert, finish)).rejects.toThrow('Do not charge again');
@@ -90,4 +100,68 @@ test.each([true, false])('an unconfirmed write requires reconciliation even with
 
 test('a pre-conversion failure leaves the draft editable', () => {
   expect(getOrderCompletionPresentation(true, 'error', new Error('Draft amount changed'))).toBe('checkout');
+});
+
+
+test('blocks a restarted checkout when a conversion response was lost', async () => {
+  const marker = createPendingMarker();
+  const start = createOrderCompletion(marker);
+  const lostResponse = jest.fn().mockRejectedValue(new Error('network disconnected'));
+  await expect(start(prepare, lostResponse, jest.fn())).rejects.toBeInstanceOf(OrderReconciliationRequired);
+
+  const reopen = createOrderCompletion(marker);
+  const prepareAgain = jest.fn();
+  await expect(reopen(prepareAgain, convert, jest.fn())).rejects.toBeInstanceOf(OrderReconciliationRequired);
+  expect(prepareAgain).not.toHaveBeenCalled();
+  expect(marker.clear).not.toHaveBeenCalled();
+});
+
+test('keeps the marker after a converted order fails to post tenders', async () => {
+  const marker = createPendingMarker();
+  const run = createOrderCompletion(marker);
+  await expect(run(prepare, convert, jest.fn().mockRejectedValue({ status: 404 })))
+    .rejects.toBeInstanceOf(OrderReconciliationRequired);
+  expect(await marker.isPending()).toBe(true);
+});
+
+test('does not convert or post when the marker cannot be saved', async () => {
+  const marker = createPendingMarker();
+  marker.markPending.mockRejectedValue(new Error('storage unavailable'));
+  const convertDraft = jest.fn();
+  const finish = jest.fn();
+
+  await expect(createOrderCompletion(marker)(prepare, convertDraft, finish))
+    .rejects.toBeInstanceOf(OrderReconciliationRequired);
+  expect(convertDraft).not.toHaveBeenCalled();
+  expect(finish).not.toHaveBeenCalled();
+});
+
+test('does not proceed when the pending marker cannot be read', async () => {
+  const marker = createPendingMarker();
+  marker.isPending.mockRejectedValue(new Error('storage unavailable'));
+  const start = jest.fn();
+  await expect(createOrderCompletion(marker)(start, convert, jest.fn()))
+    .rejects.toBeInstanceOf(OrderReconciliationRequired);
+  expect(start).not.toHaveBeenCalled();
+});
+
+test('clears the persisted marker only after the server confirms completion', async () => {
+  const marker = createPendingMarker();
+  const finish = jest.fn(async () => {
+    expect(await marker.isPending()).toBe(true);
+  });
+
+  await createOrderCompletion(marker)(prepare, convert, finish);
+  expect(marker.clear).toHaveBeenCalledTimes(1);
+  expect(await marker.isPending()).toBe(false);
+});
+
+test('keeps a confirmed sale successful if erasing its marker fails', async () => {
+  const marker = createPendingMarker();
+  marker.clear.mockRejectedValue(new Error('storage unavailable'));
+  const finish = jest.fn().mockResolvedValue(undefined);
+
+  await expect(createOrderCompletion(marker)(prepare, convert, finish)).resolves.toBeUndefined();
+  expect(finish).toHaveBeenCalledTimes(1);
+  expect(await marker.isPending()).toBe(true);
 });

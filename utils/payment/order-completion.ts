@@ -1,5 +1,11 @@
 type CompleteOrder = (orderId: string) => Promise<void>;
 
+type PendingCompletion = {
+  isPending: () => Promise<boolean>;
+  markPending: () => Promise<void>;
+  clear: () => Promise<void>;
+};
+
 const reconcileMessage = 'Order completion unconfirmed. Reconcile this order before retrying. Do not charge again.';
 
 export class OrderReconciliationRequired extends Error {
@@ -21,9 +27,9 @@ export function getOrderCompletionPresentation(
 }
 
 /**
- * Coordinate one checkout instance. The server still owns crash recovery and cross-device consistency.
+ * Coordinate checkout on this device. The server still owns tender recovery and cross-device consistency.
  */
-export function createOrderCompletion() {
+export function createOrderCompletion(pending: PendingCompletion) {
   let status: 'idle' | 'pending' | 'reconcile' | 'complete' = 'idle';
 
   return async function completeOrder(
@@ -37,6 +43,13 @@ export function createOrderCompletion() {
     status = 'pending';
 
     try {
+      if (await pending.isPending()) throw new OrderReconciliationRequired();
+    } catch {
+      status = 'reconcile';
+      throw new OrderReconciliationRequired();
+    }
+
+    try {
       await prepare();
     } catch (error) {
       status = 'idle';
@@ -45,6 +58,7 @@ export function createOrderCompletion() {
 
     // A conversion or payment request can reach the server even if the client gets no confirmation.
     try {
+      await pending.markPending();
       const orderId = await convert();
       if (!orderId?.trim()) throw new Error('Missing converted order ID.');
       await complete(orderId);
@@ -53,5 +67,9 @@ export function createOrderCompletion() {
       status = 'reconcile';
       throw new OrderReconciliationRequired();
     }
+
+    // Completion is authoritative. A failed erase leaves a conservative marker
+    // for the next visit, but must not turn a confirmed sale into a retry.
+    await pending.clear().catch(() => {});
   };
 }

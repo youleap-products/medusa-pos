@@ -12,7 +12,7 @@ import {
   AdminUpdateDraftOrderItem,
 } from '@medusajs/types';
 import { useMutation, UseMutationOptions, useQuery, useQueryClient } from '@tanstack/react-query';
-import { draftOrderStorage } from '@/utils/storage';
+import { draftOrderStorage, orderCompletionStorage } from '@/utils/storage';
 import * as React from 'react';
 
 export const DRAFT_ORDER_DEFAULT_CUSTOMER_EMAIL = 'noreply+pos-guest@agilo.com';
@@ -560,6 +560,14 @@ export type CompleteDraftOrderInput = {
   shippingOptionId?: string;
 };
 
+export const usePendingOrderCompletion = (draftOrderId: string) =>
+  useQuery({
+    queryKey: ['pos-order-completion', draftOrderId],
+    queryFn: () => orderCompletionStorage(draftOrderId).isPending(),
+    enabled: !!draftOrderId,
+    retry: false,
+  });
+
 export const useCompleteDraftOrder = (
   draftOrderId: string,
   options?: Omit<UseMutationOptions<void, Error, CompleteDraftOrderInput, unknown>, 'mutationKey' | 'mutationFn'>,
@@ -567,7 +575,10 @@ export const useCompleteDraftOrder = (
   const sdk = useMedusaSdk();
   const queryClient = useQueryClient();
   const settings = useSettings();
-  const orderCompletion = React.useMemo(createOrderCompletion, [draftOrderId]);
+  const orderCompletion = React.useMemo(
+    () => createOrderCompletion(orderCompletionStorage(draftOrderId)),
+    [draftOrderId],
+  );
 
   return useMutation({
     mutationKey: ['draft-order', draftOrderId, 'complete'],
@@ -642,9 +653,6 @@ export const useCompleteDraftOrder = (
           return order?.id;
         },
         async (orderId) => {
-          // The confirmed order cannot be used as an active draft anymore.
-          await draftOrderStorage.clear();
-
           // Never substitute a generic paid flag for the provider ledger.
           await recordPayments(() =>
             sdk.client.fetch(`/admin/orders/${orderId}/pos-payments`, {
@@ -670,6 +678,13 @@ export const useCompleteDraftOrder = (
           }
 
           await sdk.admin.order.complete(orderId, {});
+          // Keep the cart reachable while the payment outcome is uncertain.
+          // Clear only this cart, since another draft may have since opened.
+          try {
+            if ((await draftOrderStorage.get()) === draftOrderId) await draftOrderStorage.clear();
+          } catch {
+            // Local cleanup cannot change the confirmed server outcome.
+          }
         },
       );
     },
