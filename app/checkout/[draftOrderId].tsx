@@ -1,3 +1,5 @@
+import { confirmRemoval, needsReview } from '@/utils/payment/safety';
+import { Alert } from 'react-native';
 import { useCustomers } from '@/api/hooks/customers';
 import {
   DRAFT_ORDER_DEFAULT_CUSTOMER_EMAIL,
@@ -397,8 +399,18 @@ export default function CheckoutScreen() {
     return Math.round(parsed * 100);
   }, [amountInput]);
 
+  const charging = React.useRef(false);
+  const review = React.useRef(false);
+  const removing = React.useRef(false);
+  const requireReview = () => {
+    review.current = true;
+    Alert.alert('Payment status unknown', 'Check the terminal and reconcile before any further payment. Do not retry.');
+  };
+
   const handleAddTender = React.useCallback(async () => {
     if (!draftOrderId) return;
+    if (review.current) return requireReview();
+    if (charging.current || removing.current || remaining <= 0) return;
     const requested = parseAmountInput();
     if (requested <= 0) {
       setAddError({ message: 'Enter an amount greater than zero' });
@@ -416,6 +428,7 @@ export default function CheckoutScreen() {
       return;
     }
 
+    charging.current = true;
     setChargingAmount(amount);
     setAddState('charging');
     setAddError({});
@@ -425,6 +438,10 @@ export default function CheckoutScreen() {
         amount,
         orderId: shortenXfield(draftOrderId),
       });
+      if (needsReview(result)) {
+        setAddState('idle');
+        return requireReview();
+      }
       if (result.success) {
         addTender({
           method: 'card',
@@ -442,34 +459,40 @@ export default function CheckoutScreen() {
         });
         setAddState('failed');
       }
-    } catch (err: unknown) {
-      const e = err as { code?: string; message?: string };
-      setAddError({ code: e.code, message: e.message });
-      setAddState('failed');
+    } catch {
+      setAddState('idle');
+      requireReview();
+    } finally {
+      charging.current = false;
     }
   }, [draftOrderId, parseAmountInput, remaining, selectedMethod, addTender]);
 
   const handleRemoveTender = React.useCallback(
     async (tender: Tender) => {
-      if (tender.method === 'card' && tender.caspit_uid) {
-        // Best-effort void of the Caspit transaction before forgetting it locally.
-        // We swallow errors so a void-failure doesn't strand the tender in the
-        // list — the cashier can settle it manually on the terminal if needed.
-        try {
-          await paymentService.void({
-            originalUid: tender.caspit_uid,
-            xfield: shortenXfield(`${draftOrderId}-v-${tender.id}`),
-            amount: tender.amount,
-            creditTerms: '1',
-            tranType: '1',
-          });
-        } catch {
-          // Ignore — cashier will reconcile manually.
+      if (review.current) return requireReview();
+      if (charging.current || removing.current || completeOrder.isPending) return;
+      removing.current = true;
+      try {
+        if (tender.method === 'card') {
+          await confirmRemoval(tender.caspit_uid, (originalUid) =>
+            paymentService.void({
+              originalUid,
+              xfield: shortenXfield(`${draftOrderId}-v-${tender.id}`),
+              amount: tender.amount,
+              creditTerms: '1',
+              tranType: '1',
+            }),
+          );
         }
+        removeTender(tender.id);
+      } catch {
+        review.current = true;
+        Alert.alert('Void not confirmed', 'Payment retained. Check the terminal before proceeding.');
+      } finally {
+        removing.current = false;
       }
-      removeTender(tender.id);
     },
-    [draftOrderId, removeTender],
+    [draftOrderId, removeTender, completeOrder.isPending],
   );
 
   const dismissAddFailure = React.useCallback(() => {
@@ -478,7 +501,8 @@ export default function CheckoutScreen() {
   }, []);
 
   const handleCompleteSale = React.useCallback(() => {
-    if (!isSettled) return;
+    if (review.current) return requireReview();
+    if (!isSettled || charging.current || removing.current) return;
     const tenderPayload = tenders.map(({ id: _id, ...rest }) => rest);
     completeOrder.mutate(
       { tenders: tenderPayload, shippingOptionId },
@@ -563,7 +587,7 @@ export default function CheckoutScreen() {
         {/* ── Right panel: invoice + payment ── */}
         <View className="w-[42%] rounded-2xl bg-white overflow-hidden">
           {addState === 'charging' ? (
-            <ChargingOverlay amount={fmt(chargingAmount)} onCancel={dismissAddFailure} />
+            <ChargingOverlay amount={fmt(chargingAmount)} onCancel={() => Alert.alert('Waiting for terminal confirmation')} />
           ) : addState === 'failed' ? (
             <FailedOverlay
               error={addError}

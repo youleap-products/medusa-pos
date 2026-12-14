@@ -1,18 +1,14 @@
 import { getProvider } from './registry';
-import type { ChargeParams, RefundParams, VoidParams, PaymentResult, PaymentProviderKey } from './types';
+import type { ChargeParams, RefundParams, VoidParams, PaymentResult } from './types';
 
-const PROVIDER_KEY = (process.env.EXPO_PUBLIC_PAYMENT_PROVIDER ?? 'mock') as PaymentProviderKey;
+import { providerKey } from './safety';
 
-/**
- * Singleton facade over the active payment provider.
- * The provider is resolved once at module load from `EXPO_PUBLIC_PAYMENT_PROVIDER`
- * (defaults to `'mock'` when unset). All POS code calls this service — never a
- * provider directly — so swapping terminals requires only a config change.
- *
- * Supported values: `'ashrait'` (Caspit physical terminal) | `'mock'` (dev/test)
- */
+// Resolve lazily so a missing terminal does not prevent opening settings.
 class PaymentService {
-  private provider = getProvider(PROVIDER_KEY);
+  private active?: ReturnType<typeof getProvider>;
+  private get provider() {
+    return (this.active ??= getProvider(providerKey(process.env.EXPO_PUBLIC_PAYMENT_PROVIDER, __DEV__)));
+  }
 
   /**
    * Initiates a card-present charge on the terminal.
