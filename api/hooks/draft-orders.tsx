@@ -1,4 +1,5 @@
 import { createOrderCompletion, OrderReconciliationRequired, requireCompletedOrder } from '@/utils/payment/order-completion';
+import { pendingOrderCompletionQuery } from '@/utils/payment/order-completion-query';
 import { recordPayments } from '@/utils/payment/safety';
 import { validateTenderTotal } from '@/utils/payment/tender-total';
 import { useMedusaSdk } from '@/contexts/auth';
@@ -560,15 +561,8 @@ export type CompleteDraftOrderInput = {
   shippingOptionId?: string;
 };
 
-const pendingOrderCompletionKey = (draftOrderId: string) => ['pos-order-completion', draftOrderId];
-
 export const usePendingOrderCompletion = (draftOrderId: string) =>
-  useQuery({
-    queryKey: pendingOrderCompletionKey(draftOrderId),
-    queryFn: () => orderCompletionStorage(draftOrderId).read(),
-    enabled: !!draftOrderId,
-    retry: false,
-  });
+  useQuery(pendingOrderCompletionQuery(draftOrderId));
 
 const completeDraftOrderKey = (draftOrderId: string) => ['draft-order', draftOrderId, 'complete'];
 
@@ -708,7 +702,7 @@ export const useCompleteDraftOrder = (
     onSettled: async (...args) => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['draft-order'], exact: false }),
-        queryClient.invalidateQueries({ queryKey: pendingOrderCompletionKey(draftOrderId), exact: true }),
+        queryClient.invalidateQueries({ queryKey: pendingOrderCompletionQuery(draftOrderId).queryKey, exact: true }),
       ]);
 
       return options?.onSettled?.(...args);

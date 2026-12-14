@@ -1,5 +1,7 @@
+import { onlineManager, QueryClient } from '@tanstack/react-query';
 import { orderCompletionStorage } from '../../storage';
 import { kv } from '../../storage/kv';
+import { pendingOrderCompletionQuery } from '../order-completion-query';
 
 jest.mock('../../storage/kv', () => ({
   kv: { get: jest.fn(), set: jest.fn(), delete: jest.fn() },
@@ -54,4 +56,38 @@ test('requires read-back of the converted order reference before recording payme
 
   await expect(recovery.recordOrderId('order_one')).rejects.toThrow('Could not save checkout recovery state');
   await expect(recovery.read()).resolves.toEqual({});
+});
+
+test('reads the recovery marker when checkout reopens offline', async () => {
+  const storage = orderCompletionStorage('draft_offline');
+  await storage.recordTenderPosting('order_offline');
+  const client = new QueryClient();
+  const wasOnline = onlineManager.isOnline();
+  onlineManager.setOnline(false);
+
+  try {
+    await expect(client.fetchQuery(pendingOrderCompletionQuery('draft_offline'))).resolves.toEqual({
+      orderId: 'order_offline',
+      tendersPosted: true,
+    });
+  } finally {
+    client.clear();
+    onlineManager.setOnline(wasOnline);
+  }
+});
+
+test('surfaces a recovery storage error immediately while offline', async () => {
+  const client = new QueryClient();
+  const wasOnline = onlineManager.isOnline();
+  onlineManager.setOnline(false);
+  get.mockRejectedValueOnce(new Error('Recovery storage unavailable'));
+
+  try {
+    const options = pendingOrderCompletionQuery('draft_storage_error');
+    await expect(client.fetchQuery(options)).rejects.toThrow('Recovery storage unavailable');
+    expect(client.getQueryState(options.queryKey)?.status).toBe('error');
+  } finally {
+    client.clear();
+    onlineManager.setOnline(wasOnline);
+  }
 });
