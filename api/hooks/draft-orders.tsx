@@ -676,10 +676,12 @@ export const useCompleteDraftOrder = (
           validateTenderTotal(tenders, confirmedDraft.total);
         },
         async () => {
-          const { order } = await sdk.admin.draftOrder.convertToOrder(draftOrderId);
-          return order?.id;
+          const { order } = await sdk.admin.draftOrder.convertToOrder(draftOrderId, { fields: '+total' });
+          return order;
         },
-        async (orderId, acknowledgeTenderPosting) => {
+        async ({ id: orderId, total }, acknowledgeTenderPosting) => {
+          // Conversion can change the amount after the last draft check.
+          validateTenderTotal(tenders, total);
           // Never substitute a generic paid flag for the provider ledger.
           await recordPayments(() =>
             sdk.client.fetch(`/admin/orders/${orderId}/pos-payments`, {

@@ -1,4 +1,5 @@
 import { FetchError } from '@medusajs/js-sdk';
+import { validateTenderTotal } from '../tender-total';
 import {
   cancelDraftCheckout,
   createOrderCompletion,
@@ -9,7 +10,7 @@ import {
 } from '../order-completion';
 
 const prepare = async () => {};
-const convert = async () => 'confirmed-order-id';
+const convert = async () => ({ id: 'confirmed-order-id', total: 10 });
 
 function createPendingMarker() {
   let pending = false;
@@ -157,7 +158,7 @@ test('passes the confirmed order to payment recording and refuses a second compl
   await run(prepare, convert, finish);
   await expect(run(prepare, convert, finish)).rejects.toThrow('already completed');
   expect(finish).toHaveBeenCalledTimes(1);
-  expect(finish).toHaveBeenCalledWith('confirmed-order-id', expect.any(Function));
+  expect(finish).toHaveBeenCalledWith({ id: 'confirmed-order-id', total: 10 }, expect.any(Function));
 });
 
 test('prevents a concurrent completion while preparation is pending', async () => {
@@ -304,7 +305,7 @@ test('a temporary server failure during preparation can still be retried', async
 test.each([undefined, '   '])('never posts payment without a confirmed order ID (%p)', async (orderId) => {
   const run = createOrderCompletion('draft-one', createPendingMarker());
   const finish = jest.fn().mockResolvedValue(undefined);
-  const missingId = jest.fn().mockResolvedValue(orderId);
+  const missingId = jest.fn().mockResolvedValue(orderId === undefined ? undefined : { id: orderId });
 
   await expect(run(prepare, missingId, finish)).rejects.toThrow('Do not charge again');
   await expect(run(prepare, missingId, finish)).rejects.toThrow('Reconcile this order');
@@ -334,6 +335,44 @@ test.each([404, 500])('posting error %s leaves checkout for reconciliation', asy
   expect(finish).toHaveBeenCalledTimes(1);
 });
 
+const splitTenders = [
+  { method: 'cash' as const, amount: 450 },
+  { method: 'card' as const, amount: 550, caspit_uid: 'card-reference' },
+];
+
+test.each([undefined, 10.01])('keeps the order for reconciliation if the converted total is %p', async (total) => {
+  const marker = createPendingMarker();
+  const run = createOrderCompletion('draft-with-unverified-total', marker);
+  const postTenders = jest.fn();
+
+  await expect(run(prepare, async () => ({ id: 'converted-order', total }), async (order, acknowledge) => {
+    validateTenderTotal(splitTenders, order.total);
+    await postTenders(order.id);
+    await acknowledge();
+  })).rejects.toMatchObject({ name: 'OrderReconciliationRequired', orderId: 'converted-order', tendersPosted: false });
+
+  expect(marker.recordOrderId).toHaveBeenCalledWith('converted-order');
+  expect(marker.recordTenderPosting).not.toHaveBeenCalled();
+  expect(postTenders).not.toHaveBeenCalled();
+  await expect(marker.isPending()).resolves.toBe(true);
+});
+
+test('records split tenders when they match the converted order total', async () => {
+  const marker = createPendingMarker();
+  const run = createOrderCompletion('matched-total-draft', marker);
+  const postTenders = jest.fn();
+
+  await run(prepare, convert, async (order, acknowledge) => {
+    validateTenderTotal(splitTenders, order.total);
+    await postTenders(order.id);
+    await acknowledge();
+  });
+
+  expect(postTenders).toHaveBeenCalledWith('confirmed-order-id');
+  expect(marker.recordTenderPosting).toHaveBeenCalledWith('confirmed-order-id');
+  expect(marker.clear).toHaveBeenCalledTimes(1);
+});
+
 test.each([
   undefined,
   {},
@@ -344,7 +383,7 @@ test.each([
   const marker = createPendingMarker();
   const run = createOrderCompletion('draft-one', marker);
 
-  await expect(run(prepare, convert, async (orderId, acknowledge) => {
+  await expect(run(prepare, convert, async ({ id: orderId }, acknowledge) => {
     await acknowledge();
     requireCompletedOrder(orderId, response);
   })).rejects.toMatchObject({ name: 'OrderReconciliationRequired', orderId: 'confirmed-order-id', tendersPosted: true });
@@ -358,7 +397,7 @@ test('clears the recovery marker after the server confirms the same completed or
   const marker = createPendingMarker();
   const run = createOrderCompletion('draft-one', marker);
 
-  await expect(run(prepare, convert, async (orderId, acknowledge) => {
+  await expect(run(prepare, convert, async ({ id: orderId }, acknowledge) => {
     await acknowledge();
     requireCompletedOrder(orderId, { order: { id: orderId, status: 'completed' } });
   })).resolves.toBeUndefined();
@@ -425,7 +464,7 @@ test('keeps the marker after a converted order fails to post tenders', async () 
 test('retains acknowledged tender posting when order completion fails', async () => {
   const marker = createPendingMarker();
   const run = createOrderCompletion('draft-one', marker);
-  const finish = jest.fn(async (_id: string, acknowledge: () => Promise<void>) => {
+  const finish = jest.fn(async (_order: { id: string }, acknowledge: () => Promise<void>) => {
     await acknowledge();
     throw new Error('completion response lost');
   });

@@ -1,6 +1,7 @@
 import { isNotFoundError } from '../errors';
 
-type CompleteOrder = (orderId: string, acknowledgeTenderPosting: () => Promise<void>) => Promise<void>;
+type ConvertedOrder = { id: string; total?: number };
+type CompleteOrder = (order: ConvertedOrder, acknowledgeTenderPosting: () => Promise<void>) => Promise<void>;
 
 type PendingCompletion = {
   isPending: () => Promise<boolean>;
@@ -99,7 +100,7 @@ export function createOrderCompletion(draftOrderId: string, pending: PendingComp
 
   return async function completeOrder(
     prepare: () => Promise<void>,
-    convert: () => Promise<string | undefined>,
+    convert: () => Promise<ConvertedOrder | undefined>,
     complete: CompleteOrder,
   ) {
     if (reconciliationError) throw reconciliationError;
@@ -135,11 +136,12 @@ export function createOrderCompletion(draftOrderId: string, pending: PendingComp
       let tendersPosted = false;
       try {
         await pending.markPending();
-        orderId = (await convert())?.trim();
+        const order = await convert();
+        orderId = order?.id?.trim();
         if (!orderId) throw new Error('Missing converted order ID.');
         await pending.recordOrderId(orderId);
         const confirmedOrderId = orderId;
-        await complete(confirmedOrderId, async () => {
+        await complete({ id: confirmedOrderId, total: order?.total }, async () => {
           tendersPosted = true;
           // A more specific local marker cannot undo an acknowledged server write.
           // If storage fails, the existing unknown-outcome guard still protects recovery.
