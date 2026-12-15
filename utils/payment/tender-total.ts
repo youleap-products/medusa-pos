@@ -31,6 +31,7 @@ export function validateTenderCurrency(tenders: readonly { currencyCode: string 
 }
 
 type TenderDraftSnapshot = { id?: string; status?: string; total?: number; currency_code?: string };
+type DisplayedTenderDraft = { id: string; totalMinorUnits: number; currencyCode: string };
 
 function getOrderTotalMinorUnits(draftTotal: number | undefined): number | undefined {
   const total = typeof draftTotal === 'number' && draftTotal >= 0 ? Math.round(draftTotal * 100) : NaN;
@@ -39,11 +40,22 @@ function getOrderTotalMinorUnits(draftTotal: number | undefined): number | undef
 
 export function matchesTenderDraft(
   draft: TenderDraftSnapshot | undefined,
-  expected: { id: string; totalMinorUnits: number; currencyCode: string },
+  expected: DisplayedTenderDraft,
 ): boolean {
   if (draft?.id !== expected.id || draft.status !== 'draft') return false;
   if (getTenderCurrencyError([{ currencyCode: expected.currencyCode }], draft.currency_code)) return false;
   return getOrderTotalMinorUnits(draft.total) === expected.totalMinorUnits;
+}
+
+export async function checkTenderDraft(
+  displayed: DisplayedTenderDraft,
+  readDraft: () => Promise<TenderDraftSnapshot | undefined>,
+  isCurrentCheckout: () => boolean,
+): Promise<'ready' | 'changed' | 'abandoned'> {
+  if (!isCurrentCheckout()) return 'abandoned';
+  const draft = await readDraft();
+  if (!isCurrentCheckout()) return 'abandoned';
+  return matchesTenderDraft(draft, displayed) ? 'ready' : 'changed';
 }
 
 /** Check the applied tender amounts before converting the Medusa draft. */

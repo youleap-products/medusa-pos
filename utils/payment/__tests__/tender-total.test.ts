@@ -1,4 +1,4 @@
-import { matchesTenderDraft, parseTenderAmount, validateTenderCurrency, validateTenderTotal } from '../tender-total';
+import { checkTenderDraft, matchesTenderDraft, parseTenderAmount, validateTenderCurrency, validateTenderTotal } from '../tender-total';
 
 const mixedTenders = [
   { method: 'cash' as const, amount: 2850 },
@@ -52,6 +52,28 @@ test.each([
   { ...tenderDraft, currency_code: undefined },
 ])('requires review before hardware when Medusa returns %p', draft => {
   expect(matchesTenderDraft(draft, displayedDraft)).toBe(false);
+});
+
+test('does not check a draft from a checkout the cashier has left', async () => {
+  const readDraft = jest.fn();
+  await expect(checkTenderDraft(displayedDraft, readDraft, () => false)).resolves.toBe('abandoned');
+  expect(readDraft).not.toHaveBeenCalled();
+});
+
+test('abandons a late matching result when the checkout loses focus during the read', async () => {
+  let focused = true;
+  let resolveRead!: (draft: typeof tenderDraft) => void;
+  const result = new Promise<typeof tenderDraft>(resolve => { resolveRead = resolve; });
+  const check = checkTenderDraft(displayedDraft, () => result, () => focused);
+  focused = false;
+  resolveRead(tenderDraft);
+  await expect(check).resolves.toBe('abandoned');
+});
+
+test('confirms only a matching draft while the checkout is still active', async () => {
+  await expect(checkTenderDraft(displayedDraft, async () => tenderDraft, () => true)).resolves.toBe('ready');
+  await expect(checkTenderDraft(displayedDraft, async () => ({ ...tenderDraft, total: 41.31 }), () => true))
+    .resolves.toBe('changed');
 });
 
 test('accepts mixed cash and card with the same total as the current draft', () => {
