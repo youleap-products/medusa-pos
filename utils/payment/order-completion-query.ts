@@ -28,3 +28,28 @@ export const currentCheckoutRecoveryQuery = queryOptions({
   networkMode: 'always',
   retry: false,
 });
+
+const orderStatusLabels = new Map([
+  ['draft', 'Draft'],
+  ['pending', 'Pending'],
+  ['completed', 'Completed'],
+  ['requires_action', 'Requires action'],
+  ['canceled', 'Canceled'],
+  ['archived', 'Archived'],
+]);
+
+export const reconciliationOrderStatusQuery = (
+  orderId: string | undefined,
+  readOrder: (id: string) => Promise<{ order?: { id?: string; status?: string } }>,
+) => queryOptions({
+  queryKey: ['orders', 'pos-reconciliation', orderId],
+  queryFn: async () => {
+    if (!orderId) return null;
+    const { order } = await readOrder(orderId);
+    if (order?.id !== orderId || !order.status) return null;
+    return orderStatusLabels.get(order.status) ?? null;
+  },
+  enabled: !!orderId,
+  retry: false,
+  gcTime: 0,
+});

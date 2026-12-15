@@ -2,7 +2,11 @@ import { onlineManager, QueryClient } from '@tanstack/react-query';
 import { draftOrderStorage, orderCompletionStorage } from '../../storage';
 import { KEYS } from '../../storage/keys';
 import { kv } from '../../storage/kv';
-import { currentCheckoutRecoveryQuery, pendingOrderCompletionQuery } from '../order-completion-query';
+import {
+  currentCheckoutRecoveryQuery,
+  pendingOrderCompletionQuery,
+  reconciliationOrderStatusQuery,
+} from '../order-completion-query';
 
 jest.mock('../../storage/kv', () => ({
   kv: { get: jest.fn(), set: jest.fn(), delete: jest.fn() },
@@ -163,4 +167,49 @@ test('switching carts waits for earlier cleanup of the active cart', async () =>
   await Promise.all([cleanup, switchCart]);
 
   await expect(draftOrderStorage.get()).resolves.toBe('new_cart');
+});
+
+test('reads the exact order status without releasing payment reconciliation', async () => {
+  const client = new QueryClient();
+  const readOrder = jest.fn().mockResolvedValue({ order: { id: 'order_recovery', status: 'completed' } });
+  const recovery = orderCompletionStorage('draft_recovery');
+  await recovery.recordOrderId('order_recovery');
+
+  try {
+    await expect(client.fetchQuery(reconciliationOrderStatusQuery('order_recovery', readOrder))).resolves.toBe('Completed');
+    expect(readOrder).toHaveBeenCalledTimes(1);
+    expect(readOrder).toHaveBeenCalledWith('order_recovery');
+    await expect(recovery.isPending()).resolves.toBe(true);
+  } finally {
+    client.clear();
+  }
+});
+
+test.each([
+  {},
+  { order: { id: 'different_order', status: 'completed' } },
+  { order: { id: 'order_recovery', status: 'unknown' } },
+])('withholds an unverified order status for %p', async (response) => {
+  const client = new QueryClient();
+  const readOrder = jest.fn().mockResolvedValue(response);
+
+  try {
+    await expect(client.fetchQuery(reconciliationOrderStatusQuery('order_recovery', readOrder))).resolves.toBeNull();
+  } finally {
+    client.clear();
+  }
+});
+
+test('does not fetch an order when only the draft reference is known', async () => {
+  const client = new QueryClient();
+  const readOrder = jest.fn();
+  const options = reconciliationOrderStatusQuery(undefined, readOrder);
+
+  try {
+    expect(options.enabled).toBe(false);
+    await expect(client.fetchQuery(options)).resolves.toBeNull();
+    expect(readOrder).not.toHaveBeenCalled();
+  } finally {
+    client.clear();
+  }
 });

@@ -1,6 +1,7 @@
 import { confirmRemoval, createCashTenderRecorder, needsReview } from '@/utils/payment/safety';
 import { Alert } from 'react-native';
 import { useCustomers } from '@/api/hooks/customers';
+import { useReconciliationOrderStatus } from '@/api/hooks/orders';
 import {
   DRAFT_ORDER_DEFAULT_CUSTOMER_EMAIL,
   useAddPromotion,
@@ -548,6 +549,9 @@ export default function CheckoutScreen() {
     : undefined;
   const reconciliationOrderId = reportedOrderId ?? pendingCompletion.data?.orderId ??
     (isDraftOrder ? undefined : draftOrder.data?.id);
+  const serverOrderStatus = useReconciliationOrderStatus(
+    completionPresentation === 'reconcile' ? reconciliationOrderId : undefined,
+  );
   const tendersPosted = pendingCompletion.data?.tendersPosted ||
     (completeOrder.error instanceof OrderReconciliationRequired && completeOrder.error.tendersPosted);
   const reconciliationMessage = tendersPosted
@@ -565,7 +569,25 @@ export default function CheckoutScreen() {
             {reconciliationMessage}
           </InfoBanner>
           {reconciliationOrderId ? (
-            <Text selectable>Order ID: {reconciliationOrderId}</Text>
+            <View className="items-center gap-2">
+              <Text selectable>Order ID: {reconciliationOrderId}</Text>
+              {serverOrderStatus.isPaused ? (
+                <Text>Connect to check the order status.</Text>
+              ) : serverOrderStatus.isFetching ? (
+                <Text>Checking order status…</Text>
+              ) : serverOrderStatus.isFetchedAfterMount && !serverOrderStatus.isError && serverOrderStatus.data ? (
+                <Text>Order status in Medusa: {serverOrderStatus.data}</Text>
+              ) : (
+                <Text>Order status unavailable.</Text>
+              )}
+              <Button
+                variant="outline"
+                disabled={serverOrderStatus.isFetching || serverOrderStatus.isPaused}
+                onPress={() => { serverOrderStatus.refetch(); }}
+              >
+                Refresh order status
+              </Button>
+            </View>
           ) : draftOrderId ? (
             <Text selectable>Draft ID: {draftOrderId}</Text>
           ) : null}
