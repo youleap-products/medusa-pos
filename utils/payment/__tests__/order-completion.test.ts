@@ -3,6 +3,7 @@ import { validateTenderCurrency, validateTenderTotal } from '../tender-total';
 import {
   applyDraftTender,
   cancelDraftCheckout,
+  chargeDraftCard,
   createCheckoutSubmitter,
   createOrderCompletion,
   editDraftCheckout,
@@ -25,6 +26,89 @@ function createPendingMarker() {
     clear: jest.fn(async () => { pending = false; }),
   };
 }
+
+test('arm the recovery marker before sending a card request, so a reopened checkout cannot charge again', async () => {
+  const marker = createPendingMarker();
+  const record = jest.fn();
+  const secondCharge = jest.fn();
+  let reopenedError: unknown;
+
+  await expect(chargeDraftCard(marker, async () => {
+    await applyDraftTender('reopened-after-charge', marker, secondCharge).catch((error) => { reopenedError = error; });
+    throw new Error('Terminal disconnected');
+  }, record)).rejects.toBeInstanceOf(OrderReconciliationRequired);
+
+  expect(reopenedError).toBeInstanceOf(OrderReconciliationRequired);
+  expect(secondCharge).not.toHaveBeenCalled();
+  expect(record).not.toHaveBeenCalled();
+  expect(await marker.isPending()).toBe(true);
+});
+
+test('no terminal request is sent if the recovery marker cannot be written', async () => {
+  const marker = createPendingMarker();
+  const charge = jest.fn();
+  marker.markPending.mockRejectedValueOnce(new Error('Storage unavailable'));
+
+  await expect(chargeDraftCard(marker, charge, jest.fn())).rejects.toThrow('Storage unavailable');
+  expect(charge).not.toHaveBeenCalled();
+});
+
+test.each([{ success: true }, { success: false, errorCategory: 'comm' }] as const)(
+  'keep recovery pending for an ambiguous terminal response %p', async (response) => {
+    const marker = createPendingMarker();
+    const record = jest.fn();
+
+    await expect(chargeDraftCard(marker, async () => response, record)).rejects
+      .toBeInstanceOf(OrderReconciliationRequired);
+
+    expect(record).not.toHaveBeenCalled();
+    expect(await marker.isPending()).toBe(true);
+  },
+);
+
+test.each([null, { success: false, errorCategory: 'card' }] as const)(
+  'leave checkout available when no charge was attempted or the card was declined %p', async (response) => {
+    const marker = createPendingMarker();
+    const record = jest.fn();
+
+    await expect(chargeDraftCard(marker, async () => response, record)).resolves.toBe(response);
+
+    expect(record).not.toHaveBeenCalled();
+    expect(await marker.isPending()).toBe(false);
+  },
+);
+
+test('accept a confirmed card tender before releasing its recovery marker', async () => {
+  const marker = createPendingMarker();
+  const approved = { success: true, uid: 'terminal-reference' };
+  const record = jest.fn();
+
+  await expect(chargeDraftCard(marker, async () => approved, record)).resolves.toEqual(approved);
+
+  expect(record).toHaveBeenCalledWith(approved);
+  expect(record.mock.invocationCallOrder[0]).toBeLessThan(marker.clear.mock.invocationCallOrder[0]);
+  expect(await marker.isPending()).toBe(false);
+});
+
+test('a terminal approval after checkout closes remains available for reconciliation', async () => {
+  const marker = createPendingMarker();
+
+  await expect(chargeDraftCard(marker, async () => ({ success: true, uid: 'terminal-reference' }), () => {
+    throw new Error('The checkout is no longer active');
+  })).rejects.toBeInstanceOf(OrderReconciliationRequired);
+
+  expect(await marker.isPending()).toBe(true);
+});
+
+test('keep the cashier in reconciliation if the storage adapter does not erase the marker', async () => {
+  const marker = createPendingMarker();
+  marker.clear.mockResolvedValueOnce(undefined);
+
+  await expect(chargeDraftCard(marker, async () => ({ success: false, errorCategory: 'card' }), jest.fn()))
+    .rejects.toBeInstanceOf(OrderReconciliationRequired);
+
+  expect(await marker.isPending()).toBe(true);
+});
 
 test('accepts the intended active draft and keeps the fields used for payment validation', () => {
   const draft = { id: 'current-draft', status: 'draft', total: 10, currency_code: 'ils' };

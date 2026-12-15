@@ -1,4 +1,6 @@
 import { isNotFoundError } from '../errors';
+import { needsReview } from './safety';
+import type { PaymentResult } from './types';
 
 type ConvertedOrder = { id: string; total?: number; currencyCode?: string };
 type CompleteOrder = (order: ConvertedOrder, acknowledgeTenderPosting: () => Promise<void>) => Promise<void>;
@@ -40,6 +42,28 @@ export async function applyDraftTender(
     await apply();
   } finally {
     unlock();
+  }
+}
+
+// Called under the checkout lock after the current draft has been verified.
+export async function chargeDraftCard(
+  pending: Pick<PendingCompletion, 'markPending' | 'clear' | 'isPending'>,
+  charge: () => Promise<PaymentResult | null>,
+  addApprovedTender: (result: PaymentResult) => void,
+): Promise<PaymentResult | null> {
+  // A restart while the terminal is waiting must preserve the review guard.
+  await pending.markPending();
+
+  try {
+    const result = await charge();
+    if (result && needsReview(result)) throw new OrderReconciliationRequired();
+    if (result?.success) addApprovedTender(result);
+
+    await pending.clear();
+    if (await pending.isPending()) throw new OrderReconciliationRequired();
+    return result;
+  } catch {
+    throw new OrderReconciliationRequired();
   }
 }
 
