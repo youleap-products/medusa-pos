@@ -31,9 +31,10 @@ import { Dialog } from '@/components/ui/Dialog';
 import { Layout } from '@/components/ui/Layout';
 import { Text } from '@/components/ui/Text';
 import { useSettings } from '@/contexts/settings';
-import { getOrderCompletionPresentation, OrderReconciliationRequired } from '@/utils/payment/order-completion';
+import { applyDraftTender, getOrderCompletionPresentation, OrderReconciliationRequired } from '@/utils/payment/order-completion';
 import { paymentService } from '@/utils/payment/PaymentService';
 import { parseTenderAmount } from '@/utils/payment/tender-total';
+import { orderCompletionStorage } from '@/utils/storage';
 import { shortenXfield } from '@/utils/payment/xfield';
 import { hardwareService } from '@/utils/hardware/HardwareService';
 import { formatDate } from '@/utils/date';
@@ -420,56 +421,58 @@ export default function CheckoutScreen() {
     // record only what was applied to the sale.
     const amount = Math.min(requestedAmount, remaining);
 
-    if (selectedMethod === 'cash') {
-      charging.current = true;
-      try {
-        await recordCashTender(
-          tenders,
-          () => hardwareService.openCashDrawer(),
-          () => addTender({ method: 'cash', amount }),
-        );
-      } catch {
-        Alert.alert('Cash drawer unavailable', 'Check the cash drawer before adding the cash tender again.');
-      } finally {
-        charging.current = false;
-      }
-      return;
-    }
-
     charging.current = true;
-    setChargingAmount(amount);
-    setAddState('charging');
-    setAddError({});
-
     try {
-      const result = await paymentService.charge({
-        amount,
-        orderId: shortenXfield(draftOrderId),
+      await applyDraftTender(draftOrderId, orderCompletionStorage(draftOrderId), async () => {
+        if (selectedMethod === 'cash') {
+          try {
+            await recordCashTender(
+              tenders,
+              () => hardwareService.openCashDrawer(),
+              () => addTender({ method: 'cash', amount }),
+            );
+          } catch {
+            Alert.alert('Cash drawer unavailable', 'Check the cash drawer before adding the cash tender again.');
+          }
+          return;
+        }
+
+        setChargingAmount(amount);
+        setAddState('charging');
+        setAddError({});
+        try {
+          const result = await paymentService.charge({
+            amount,
+            orderId: shortenXfield(draftOrderId),
+          });
+          if (needsReview(result)) {
+            setAddState('idle');
+            return requireReview();
+          }
+          if (result.success) {
+            addTender({
+              method: 'card',
+              amount,
+              caspit_uid: result.uid,
+              pan: result.pan,
+              cardName: result.cardName,
+            });
+            setAddState('idle');
+          } else {
+            setAddError({
+              code: result.errorCode,
+              message: result.errorMessage,
+              category: result.errorCategory,
+            });
+            setAddState('failed');
+          }
+        } catch {
+          setAddState('idle');
+          requireReview();
+        }
       });
-      if (needsReview(result)) {
-        setAddState('idle');
-        return requireReview();
-      }
-      if (result.success) {
-        addTender({
-          method: 'card',
-          amount,
-          caspit_uid: result.uid,
-          pan: result.pan,
-          cardName: result.cardName,
-        });
-        setAddState('idle');
-      } else {
-        setAddError({
-          code: result.errorCode,
-          message: result.errorMessage,
-          category: result.errorCategory,
-        });
-        setAddState('failed');
-      }
-    } catch {
-      setAddState('idle');
-      requireReview();
+    } catch (error) {
+      Alert.alert('Payment unavailable', error instanceof Error ? error.message : 'Check the cart before taking payment.');
     } finally {
       charging.current = false;
     }

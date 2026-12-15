@@ -1,6 +1,7 @@
 import { FetchError } from '@medusajs/js-sdk';
 import { validateTenderTotal } from '../tender-total';
 import {
+  applyDraftTender,
   cancelDraftCheckout,
   createOrderCompletion,
   editDraftCheckout,
@@ -42,12 +43,62 @@ test('does not edit a draft while checkout finalization is running', async () =>
   const edit = jest.fn();
 
   try {
-    await expect(editDraftCheckout('locked-edit', marker, edit)).rejects.toThrow('being finalized or canceled');
+    await expect(editDraftCheckout('locked-edit', marker, edit)).rejects.toThrow('already in progress');
     expect(edit).not.toHaveBeenCalled();
     await expect(editDraftCheckout('other-draft', createPendingMarker(), async () => 'updated')).resolves.toBe('updated');
   } finally {
     release();
     await completion;
+  }
+});
+
+test.each([true, false])('keeps hardware idle when payment recovery is pending (%p) or unknown', async (hasMarker) => {
+  const marker = createPendingMarker();
+  if (hasMarker) await marker.markPending();
+  else marker.isPending.mockRejectedValueOnce(new Error('Recovery storage unavailable'));
+  const apply = jest.fn();
+
+  await expect(applyDraftTender('guarded-tender', marker, apply)).rejects.toBeInstanceOf(OrderReconciliationRequired);
+  expect(apply).not.toHaveBeenCalled();
+});
+
+test('does not start the terminal or drawer while the same draft is being edited', async () => {
+  const marker = createPendingMarker();
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const edit = editDraftCheckout('edited-for-tender', marker, () => pending);
+  const apply = jest.fn();
+
+  try {
+    await expect(applyDraftTender('edited-for-tender', marker, apply)).rejects.toThrow('Wait for cart updates');
+    expect(apply).not.toHaveBeenCalled();
+  } finally {
+    release();
+    await edit;
+  }
+
+  await applyDraftTender('edited-for-tender', marker, apply);
+  expect(apply).toHaveBeenCalledTimes(1);
+});
+
+test('holds other actions for the same draft during tender hardware activity', async () => {
+  const marker = createPendingMarker();
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const tender = applyDraftTender('active-tender', marker, () => pending);
+  const blockedAction = jest.fn();
+  const complete = createOrderCompletion('active-tender', marker);
+
+  try {
+    await expect(editDraftCheckout('active-tender', marker, blockedAction)).rejects.toThrow('already in progress');
+    await expect(cancelDraftCheckout('active-tender', marker, blockedAction, jest.fn())).rejects.toThrow('already in progress');
+    await expect(complete(prepare, blockedAction, jest.fn())).rejects.toThrow('already in progress');
+    await expect(applyDraftTender('active-tender', marker, blockedAction)).rejects.toThrow('already in progress');
+    expect(blockedAction).not.toHaveBeenCalled();
+    await expect(editDraftCheckout('unrelated-draft', createPendingMarker(), async () => 'updated')).resolves.toBe('updated');
+  } finally {
+    release();
+    await tender;
   }
 });
 

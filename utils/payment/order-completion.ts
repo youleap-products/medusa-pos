@@ -22,12 +22,33 @@ export class OrderReconciliationRequired extends Error {
   }
 }
 
+function lockDraftCheckout(draftOrderId: string, pendingEditMessage: string): () => void {
+  if (activeDrafts.has(draftOrderId)) throw new Error('A checkout operation is already in progress.');
+  if (activeDraftEdits.has(draftOrderId)) throw new Error(pendingEditMessage);
+  activeDrafts.add(draftOrderId);
+  return () => { activeDrafts.delete(draftOrderId); };
+}
+
+export async function applyDraftTender(
+  draftOrderId: string,
+  pending: Pick<PendingCompletion, 'isPending'>,
+  apply: () => Promise<void>,
+): Promise<void> {
+  const unlock = lockDraftCheckout(draftOrderId, 'Wait for cart updates before taking payment.');
+  try {
+    if (await pending.isPending().catch(() => true)) throw new OrderReconciliationRequired();
+    await apply();
+  } finally {
+    unlock();
+  }
+}
+
 export async function editDraftCheckout<T>(
   draftOrderId: string,
   pending: Pick<PendingCompletion, 'isPending'>,
   edit: () => Promise<T>,
 ): Promise<T> {
-  if (activeDrafts.has(draftOrderId)) throw new Error('This cart is being finalized or canceled.');
+  if (activeDrafts.has(draftOrderId)) throw new Error('A checkout operation is already in progress.');
   activeDraftEdits.set(draftOrderId, (activeDraftEdits.get(draftOrderId) ?? 0) + 1);
 
   try {
@@ -46,9 +67,7 @@ export async function cancelDraftCheckout(
   deleteDraft: () => Promise<unknown>,
   clearDraft: () => Promise<void>,
 ): Promise<void> {
-  if (activeDrafts.has(draftOrderId)) throw new Error('Order completion is already in progress.');
-  if (activeDraftEdits.has(draftOrderId)) throw new Error('Wait for cart updates before canceling this cart.');
-  activeDrafts.add(draftOrderId);
+  const unlock = lockDraftCheckout(draftOrderId, 'Wait for cart updates before canceling this cart.');
 
   try {
     if (await pending.isPending().catch(() => true)) throw new OrderReconciliationRequired();
@@ -64,7 +83,7 @@ export async function cancelDraftCheckout(
 
     await clearDraft();
   } finally {
-    activeDrafts.delete(draftOrderId);
+    unlock();
   }
 }
 
@@ -105,9 +124,7 @@ export function createOrderCompletion(draftOrderId: string, pending: PendingComp
   ) {
     if (reconciliationError) throw reconciliationError;
     if (completed) throw new Error('This checkout has already completed.');
-    if (activeDrafts.has(draftOrderId)) throw new Error('Order completion is already in progress.');
-    if (activeDraftEdits.has(draftOrderId)) throw new Error('Wait for cart updates before completing checkout.');
-    activeDrafts.add(draftOrderId);
+    const unlock = lockDraftCheckout(draftOrderId, 'Wait for cart updates before completing checkout.');
 
     try {
       try {
@@ -157,7 +174,7 @@ export function createOrderCompletion(draftOrderId: string, pending: PendingComp
       // for the next visit, but must not turn a confirmed sale into a retry.
       await pending.clear().catch(() => {});
     } finally {
-      activeDrafts.delete(draftOrderId);
+      unlock();
     }
   };
 }
