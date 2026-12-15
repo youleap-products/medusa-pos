@@ -1,4 +1,4 @@
-import { providerKey, confirmRemoval, recordPayments, needsReview } from '../safety';
+import { providerKey, confirmRemoval, createCashTenderRecorder, recordPayments, needsReview } from '../safety';
 test.each([undefined, 'mock', 'invalid', ''])('reject release configuration %p', (key) => {
   expect(() => providerKey(key, false)).toThrow();
 });
@@ -28,6 +28,46 @@ test.each([404, 500])('posting failure %i blocks completion', async (status) => 
   const post = jest.fn().mockRejectedValue({ status });
   await expect(recordPayments(post)).rejects.toThrow('Do not charge');
   expect(post).toHaveBeenCalledTimes(1);
+});
+test('a double tap opens the cash drawer and records cash once', async () => {
+  const recordCashTender = createCashTenderRecorder<readonly number[]>();
+  const snapshot: number[] = [];
+  let release!: () => void;
+  const waitForDrawer = new Promise<void>(resolve => { release = resolve; });
+  const openDrawer = jest.fn(() => waitForDrawer);
+  const record = jest.fn();
+
+  const firstTap = recordCashTender(snapshot, openDrawer, record);
+  await recordCashTender(snapshot, openDrawer, record);
+  expect(openDrawer).toHaveBeenCalledTimes(1);
+  expect(record).not.toHaveBeenCalled();
+  release();
+  await firstTap;
+  await recordCashTender(snapshot, openDrawer, record);
+  expect(openDrawer).toHaveBeenCalledTimes(1);
+  expect(record).toHaveBeenCalledTimes(1);
+});
+test('accepts another partial cash tender once the list contains the first', async () => {
+  const recordCashTender = createCashTenderRecorder<readonly number[]>();
+  const openDrawer = jest.fn().mockResolvedValue(undefined);
+  const record = jest.fn();
+
+  await recordCashTender([], openDrawer, record);
+  await recordCashTender([450], openDrawer, record);
+
+  expect(openDrawer).toHaveBeenCalledTimes(2);
+  expect(record).toHaveBeenCalledTimes(2);
+});
+test('does not record cash when the drawer rejects and allows retry after a check', async () => {
+  const recordCashTender = createCashTenderRecorder<readonly number[]>();
+  const snapshot: number[] = [];
+  const openDrawer = jest.fn().mockRejectedValueOnce(new Error('Drawer unavailable')).mockResolvedValueOnce(undefined);
+  const record = jest.fn();
+
+  await expect(recordCashTender(snapshot, openDrawer, record)).rejects.toThrow('Drawer unavailable');
+  expect(record).not.toHaveBeenCalled();
+  await recordCashTender(snapshot, openDrawer, record);
+  expect(record).toHaveBeenCalledTimes(1);
 });
 test('timeouts, malformed approvals and communications failures require review', () => {
   expect(needsReview({ success: false, errorCode: 'TIMEOUT' })).toBe(true);

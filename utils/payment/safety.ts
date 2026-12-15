@@ -20,6 +20,29 @@ export async function recordPayments(post: () => Promise<unknown>) {
   }
 }
 
+export function createCashTenderRecorder<TenderSnapshot extends object>() {
+  let pending = false;
+  const recordedSnapshots = new WeakSet<TenderSnapshot>();
+
+  return async function recordCashTender(
+    snapshot: TenderSnapshot,
+    openDrawer: () => Promise<void>,
+    record: () => void,
+  ): Promise<void> {
+    if (pending || recordedSnapshots.has(snapshot)) return;
+    pending = true;
+
+    try {
+      await openDrawer();
+      record();
+      // A queued tap can still see the old list until React renders the added tender.
+      recordedSnapshots.add(snapshot);
+    } finally {
+      pending = false;
+    }
+  };
+}
+
 // View-local interlock only. POS-01 still requires a durable server attempt ledger.
 export function needsReview(result: PaymentResult) {
   if (result.success) return !result.uid;

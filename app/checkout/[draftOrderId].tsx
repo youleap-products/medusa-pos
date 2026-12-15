@@ -1,4 +1,4 @@
-import { confirmRemoval, needsReview } from '@/utils/payment/safety';
+import { confirmRemoval, createCashTenderRecorder, needsReview } from '@/utils/payment/safety';
 import { Alert } from 'react-native';
 import { useCustomers } from '@/api/hooks/customers';
 import {
@@ -407,6 +407,7 @@ export default function CheckoutScreen() {
   const charging = React.useRef(false);
   const review = React.useRef(false);
   const removing = React.useRef(false);
+  const recordCashTender = React.useMemo(() => createCashTenderRecorder<readonly Tender[]>(), [draftOrderId]);
   const requireReview = () => {
     review.current = true;
     Alert.alert('Payment status unknown', 'Check the terminal and reconcile before any further payment. Do not retry.');
@@ -428,8 +429,18 @@ export default function CheckoutScreen() {
     const amount = Math.min(requested, remaining);
 
     if (selectedMethod === 'cash') {
-      await hardwareService.openCashDrawer();
-      addTender({ method: 'cash', amount });
+      charging.current = true;
+      try {
+        await recordCashTender(
+          tenders,
+          () => hardwareService.openCashDrawer(),
+          () => addTender({ method: 'cash', amount }),
+        );
+      } catch {
+        Alert.alert('Cash drawer unavailable', 'Check the cash drawer before adding the cash tender again.');
+      } finally {
+        charging.current = false;
+      }
       return;
     }
 
@@ -470,7 +481,7 @@ export default function CheckoutScreen() {
     } finally {
       charging.current = false;
     }
-  }, [draftOrderId, parseAmountInput, remaining, selectedMethod, addTender, completingDraft]);
+  }, [draftOrderId, parseAmountInput, remaining, selectedMethod, addTender, completingDraft, recordCashTender, tenders]);
 
   const handleRemoveTender = React.useCallback(
     async (tender: Tender) => {
