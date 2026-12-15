@@ -232,6 +232,16 @@ export default function SettingsScreen() {
             colors={C.hardware}
             size={tileSize}
           />
+          {__DEV__ && (
+            <Tile
+              icon={(c) => <Store size={18} color={c} />}
+              label="Opening Shift"
+              sublabel="Development preview"
+              onPress={() => router.push('/settings/opening-shift')}
+              colors={C.hardware}
+              size={tileSize}
+            />
+          )}
         </View>
 
         {/* ── Danger Zone ── */}

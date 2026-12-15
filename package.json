@@ -17,6 +17,7 @@
     "preset": "jest-expo",
     "testMatch": [
       "**/utils/payment/**/*.test.ts",
+      "**/utils/shifts/**/*.test.ts",
       "**/utils/inventory/**/*.test.ts"
     ],
     "transformIgnorePatterns": [
