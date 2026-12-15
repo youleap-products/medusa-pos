@@ -1,4 +1,5 @@
 import { useAddToDraftOrder } from '@/api/hooks/draft-orders';
+import { useLocationStock } from '@/api/hooks/location-stock';
 import { useProduct } from '@/api/hooks/products';
 import { ProductDetailsSkeleton } from '@/components/skeletons/ProductDetailsSkeleton';
 import { BottomSheet } from '@/components/ui/BottomSheet';
@@ -102,6 +103,13 @@ const ProductDetails: React.FC<{ animateOut: (callback?: () => void) => void }> 
   }>();
   const { productId, productName } = params;
   const productQuery = useProduct(productId);
+  const selectedVariant = productQuery.data?.product.variants?.find((variant) => {
+    return Object.entries(selectedOptions).every(([optionId, value]) =>
+      variant.options?.some((option) => option.option_id === optionId && option.value === value),
+    );
+  });
+  const stockLocation = settings.data?.stock_location;
+  const locationStock = useLocationStock(selectedVariant?.id, stockLocation?.id);
   const addToDraftOrder = useAddToDraftOrder({
     onError: (error) => {
       console.error('Error adding items to draft order:', error);
@@ -148,12 +156,6 @@ const ProductDetails: React.FC<{ animateOut: (callback?: () => void) => void }> 
       </View>
     );
   }
-
-  const selectedVariant = productQuery.data?.product.variants?.find((variant) => {
-    return Object.entries(selectedOptions).every(([optionId, value]) =>
-      variant.options?.some((option) => option.option_id === optionId && option.value === value),
-    );
-  });
 
   const currencyCode = settings.data?.region?.currency_code || 'eur';
   const price = selectedVariant?.prices?.find((price) => price.currency_code === currencyCode);
@@ -258,6 +260,19 @@ const ProductDetails: React.FC<{ animateOut: (callback?: () => void) => void }> 
               sizes={['XS', 'S', 'M', 'L', 'XL']}
               className="mb-4"
             /> */}
+
+          {selectedVariant && (
+            <View className="mb-4 rounded-xl border border-gray-200 p-3">
+              <Text accessibilityLiveRegion="polite">
+                {locationStock.isFetching
+                  ? 'Checking stock at the register location…'
+                  : !locationStock.isPaused && locationStock.isSuccess && locationStock.data.status === 'reported'
+                    ? `Medusa reports ${locationStock.data.units} units at ${stockLocation?.name}.`
+                    : 'Stock at the register location could not be confirmed.'}
+              </Text>
+              <Text className="text-sm text-gray-500">Pickup availability is unconfirmed.</Text>
+            </View>
+          )}
 
           {/* Quantity and Add to Cart - moved to second column on tablet */}
           <View className="flex-row items-center gap-4">
