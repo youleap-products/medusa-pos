@@ -110,6 +110,29 @@ export function getOrderCompletionPresentation(
   return 'checkout';
 }
 
+export function createCheckoutSubmitter() {
+  let pending = false;
+  let confirmed = false;
+
+  return {
+    blocksTenderChanges: () => pending || confirmed,
+    async submit(complete: () => Promise<void>): Promise<boolean> {
+      if (pending || confirmed) return false;
+      pending = true;
+      try {
+        await complete();
+        confirmed = true;
+        return true;
+      } catch {
+        // The checkout mutation already reports the error to the cashier.
+        return false;
+      } finally {
+        pending = false;
+      }
+    },
+  };
+}
+
 /**
  * Coordinate checkout on this device. The server still owns tender recovery and cross-device consistency.
  */

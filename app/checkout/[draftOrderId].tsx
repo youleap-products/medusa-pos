@@ -32,7 +32,7 @@ import { Layout } from '@/components/ui/Layout';
 import { Text } from '@/components/ui/Text';
 import { useSettings } from '@/contexts/settings';
 import { useMedusaSdk } from '@/contexts/auth';
-import { applyDraftTender, getOrderCompletionPresentation, OrderReconciliationRequired } from '@/utils/payment/order-completion';
+import { applyDraftTender, createCheckoutSubmitter, getOrderCompletionPresentation, OrderReconciliationRequired } from '@/utils/payment/order-completion';
 import { paymentService } from '@/utils/payment/PaymentService';
 import { getCaspitChargeCurrencyError } from '@/utils/payment/providers/caspit/caspit-xml';
 import { checkTenderDraft, getTenderCurrencyError, parseTenderAmount } from '@/utils/payment/tender-total';
@@ -314,6 +314,7 @@ export default function CheckoutScreen() {
   const draftOrder = useDraftOrderOrOrder(draftOrderId);
   const currentDraftOrder = useCurrentDraftOrder();
   const completeOrder = useCompleteDraftOrder(draftOrderId);
+  const checkoutSubmitter = React.useMemo(() => createCheckoutSubmitter(), [draftOrderId]);
   const completingDraft = useIsCompletingDraftOrder(draftOrderId);
   const pendingCompletion = usePendingOrderCompletion(draftOrderId);
 
@@ -429,7 +430,7 @@ export default function CheckoutScreen() {
     const focus = checkoutFocus.current;
     if (!draftOrderId || !focus) return;
     if (review.current) return requireReview();
-    if (completingDraft || charging.current || removing.current || remaining <= 0) return;
+    if (checkoutSubmitter.blocksTenderChanges() || completingDraft || charging.current || removing.current || remaining <= 0) return;
     if (!draftCurrencyCode || addTenderCurrencyError || requestedAmount <= 0) return;
     // Clamp to remaining so a single tender never overpays the order. Cash
     // overpayment is a cashier-side concern (count back change manually) — we
@@ -514,12 +515,12 @@ export default function CheckoutScreen() {
       setAddState(state => state === 'verifying' || state === 'opening-drawer' ? 'idle' : state);
       charging.current = false;
     }
-  }, [draftOrderId, draftOrder.refetch, sdk, orderTotalAgorot, draftCurrencyCode, addTenderCurrencyError, requestedAmount, remaining, selectedMethod, addTender, completingDraft, recordCashTender, tenders]);
+  }, [draftOrderId, draftOrder.refetch, sdk, orderTotalAgorot, draftCurrencyCode, addTenderCurrencyError, requestedAmount, remaining, selectedMethod, addTender, completingDraft, checkoutSubmitter, recordCashTender, tenders]);
 
   const handleRemoveTender = React.useCallback(
     async (tender: Tender) => {
       if (review.current) return requireReview();
-      if (charging.current || removing.current || completeOrder.isPending) return;
+      if (checkoutSubmitter.blocksTenderChanges() || charging.current || removing.current || completeOrder.isPending) return;
       removing.current = true;
       try {
         if (tender.method === 'card') {
@@ -541,7 +542,7 @@ export default function CheckoutScreen() {
         removing.current = false;
       }
     },
-    [draftOrderId, removeTender, completeOrder.isPending],
+    [draftOrderId, removeTender, checkoutSubmitter, completeOrder.isPending],
   );
 
   const dismissAddFailure = React.useCallback(() => {
@@ -549,21 +550,20 @@ export default function CheckoutScreen() {
     setAddError({});
   }, []);
 
-  const handleCompleteSale = React.useCallback(() => {
+  const handleCompleteSale = React.useCallback(async () => {
     if (review.current) return requireReview();
-    if (!isSettled || tenderCurrencyError || charging.current || removing.current) return;
+    const focus = checkoutFocus.current;
+    if (!focus || !isSettled || tenderCurrencyError || charging.current || removing.current) return;
     const tenderPayload = tenders.map(({ id: _id, ...rest }) => rest);
-    completeOrder.mutate(
-      { tenders: tenderPayload, shippingOptionId },
-      {
-        onSuccess: () => {
-          setReceiptPrintState('printing');
-          void finishCheckoutReceiptPrint(() => hardwareService.printReceipt(buildReceiptData(tenders)))
-            .then(setReceiptPrintState);
-        },
-      },
+    const confirmed = await checkoutSubmitter.submit(() =>
+      completeOrder.mutateAsync({ tenders: tenderPayload, shippingOptionId }),
     );
-  }, [isSettled, tenderCurrencyError, tenders, shippingOptionId, completeOrder, buildReceiptData]);
+    if (!confirmed || checkoutFocus.current !== focus) return;
+
+    setReceiptPrintState('printing');
+    await finishCheckoutReceiptPrint(() => hardwareService.printReceipt(buildReceiptData(tenders)))
+      .then(setReceiptPrintState);
+  }, [isSettled, tenderCurrencyError, tenders, shippingOptionId, checkoutSubmitter, completeOrder, buildReceiptData]);
 
   const renderItem = React.useCallback<ListRenderItem<AdminOrderLineItem>>(
     ({ item }) => <DraftOrderItem item={item} />,

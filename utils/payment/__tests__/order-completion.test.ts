@@ -3,6 +3,7 @@ import { validateTenderCurrency, validateTenderTotal } from '../tender-total';
 import {
   applyDraftTender,
   cancelDraftCheckout,
+  createCheckoutSubmitter,
   createOrderCompletion,
   editDraftCheckout,
   getOrderCompletionPresentation,
@@ -23,6 +24,33 @@ function createPendingMarker() {
     clear: jest.fn(async () => { pending = false; }),
   };
 }
+
+test('a second tap keeps the first checkout submission and its confirmation', async () => {
+  const submitter = createCheckoutSubmitter();
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  const complete = jest.fn(() => pending);
+
+  const first = submitter.submit(complete);
+  expect(submitter.blocksTenderChanges()).toBe(true);
+  await expect(submitter.submit(complete)).resolves.toBe(false);
+  expect(complete).toHaveBeenCalledTimes(1);
+  finish();
+  await expect(first).resolves.toBe(true);
+  await expect(submitter.submit(complete)).resolves.toBe(false);
+  expect(submitter.blocksTenderChanges()).toBe(true);
+  expect(complete).toHaveBeenCalledTimes(1);
+});
+
+test('a failed checkout submission leaves the completion guard available for a later attempt', async () => {
+  const submitter = createCheckoutSubmitter();
+  const complete = jest.fn().mockRejectedValueOnce(new Error('Refresh required')).mockResolvedValueOnce(undefined);
+
+  await expect(submitter.submit(complete)).resolves.toBe(false);
+  expect(submitter.blocksTenderChanges()).toBe(false);
+  await expect(submitter.submit(complete)).resolves.toBe(true);
+  expect(submitter.blocksTenderChanges()).toBe(true);
+});
 
 test.each([true, false])('blocks edits when recovery is pending (%p) or cannot be read', async (hasMarker) => {
   const marker = createPendingMarker();
