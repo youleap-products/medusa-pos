@@ -87,6 +87,16 @@ export async function cancelDraftCheckout(
   }
 }
 
+export function requireDraftOrderForCompletion<Draft extends { id?: string; status?: string }>(
+  draftOrderId: string,
+  response: { draft_order?: Draft | null } | null | undefined,
+): Draft {
+  const draft = response?.draft_order;
+  if (!draft || draft.id !== draftOrderId || !draft.status) throw new OrderReconciliationRequired();
+  if (draft.status !== 'draft') throw new OrderReconciliationRequired(draftOrderId);
+  return draft;
+}
+
 export function requireCompletedOrder(
   orderId: string,
   response: { order?: { id?: string; status?: string } } | null | undefined,

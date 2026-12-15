@@ -9,6 +9,7 @@ import {
   getOrderCompletionPresentation,
   OrderReconciliationRequired,
   requireCompletedOrder,
+  requireDraftOrderForCompletion,
 } from '../order-completion';
 
 const prepare = async () => {};
@@ -24,6 +25,44 @@ function createPendingMarker() {
     clear: jest.fn(async () => { pending = false; }),
   };
 }
+
+test('accepts the intended active draft and keeps the fields used for payment validation', () => {
+  const draft = { id: 'current-draft', status: 'draft', total: 10, currency_code: 'ils' };
+  expect(requireDraftOrderForCompletion(draft.id, { draft_order: draft })).toBe(draft);
+});
+
+test.each([
+  ['another active draft with the same total', { draft_order: { id: 'other-draft', status: 'draft', total: 10 } }],
+  ['another converted draft', { draft_order: { id: 'other-draft', status: 'completed' } }],
+  ['a draft without an ID', { draft_order: { status: 'draft' } }],
+  ['a draft without a status', { draft_order: { id: 'current-draft' } }],
+  ['a missing draft', {}],
+] as const)('stops conversion and records no order ID when the server returns %s', async (_name, response) => {
+  const marker = createPendingMarker();
+  const run = createOrderCompletion('current-draft', marker);
+  const convertDraft = jest.fn(convert);
+  const finish = jest.fn();
+
+  await expect(run(async () => {
+    requireDraftOrderForCompletion<{ id?: string; status?: string }>('current-draft', response);
+  }, convertDraft, finish)).rejects.toMatchObject({ name: 'OrderReconciliationRequired', orderId: undefined });
+  expect(convertDraft).not.toHaveBeenCalled();
+  expect(finish).not.toHaveBeenCalled();
+  expect(marker.recordOrderId).not.toHaveBeenCalled();
+  expect(await marker.isPending()).toBe(true);
+});
+
+test('keeps the intended order ID for reconciliation when the same draft is already converted', async () => {
+  const marker = createPendingMarker();
+  const run = createOrderCompletion('current-draft', marker);
+  const convertDraft = jest.fn(convert);
+
+  await expect(run(async () => {
+    requireDraftOrderForCompletion('current-draft', { draft_order: { id: 'current-draft', status: 'completed' } });
+  }, convertDraft, jest.fn())).rejects.toMatchObject({ name: 'OrderReconciliationRequired', orderId: 'current-draft' });
+  expect(convertDraft).not.toHaveBeenCalled();
+  expect(marker.recordOrderId).toHaveBeenCalledWith('current-draft');
+});
 
 test('a second tap keeps the first checkout submission and its confirmation', async () => {
   const submitter = createCheckoutSubmitter();

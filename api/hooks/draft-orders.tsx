@@ -2,8 +2,8 @@ import {
   cancelDraftCheckout,
   createOrderCompletion,
   editDraftCheckout,
-  OrderReconciliationRequired,
   requireCompletedOrder,
+  requireDraftOrderForCompletion,
 } from '@/utils/payment/order-completion';
 import { pendingOrderCompletionQuery } from '@/utils/payment/order-completion-query';
 import { recordPayments } from '@/utils/payment/safety';
@@ -614,21 +614,19 @@ export const useCompleteDraftOrder = (
 
       await orderCompletion(
         async () => {
-          const { draft_order } = await sdk.admin.draftOrder.retrieve(draftOrderId, {
+          const draftResponse = await sdk.admin.draftOrder.retrieve(draftOrderId, {
             fields:
               '+currency_code,+tax_total,+discount_total,+subtotal,+total,+items.variant.options.*,+items.variant.options.option.*,+items.variant.inventory_quantity,+customer.*,+customer.addresses.*',
           });
-          if (draft_order.status !== 'draft') {
-            throw new OrderReconciliationRequired(draft_order.id);
-          }
-          validateTenderCurrency(tenders, draft_order.currency_code);
-          validateTenderTotal(tenders, draft_order.total);
+          const draft = requireDraftOrderForCompletion(draftOrderId, draftResponse);
+          validateTenderCurrency(tenders, draft.currency_code);
+          validateTenderTotal(tenders, draft.total);
 
           const stockLocation = settings.data?.stock_location;
           const billingAddress =
-            draft_order.customer?.addresses.find(
-              (address) => address.is_default_billing || address.id === draft_order.customer?.default_billing_address_id,
-            ) || draft_order.customer?.addresses[0];
+            draft.customer?.addresses.find(
+              (address) => address.is_default_billing || address.id === draft.customer?.default_billing_address_id,
+            ) || draft.customer?.addresses[0];
 
           console.log('[completeOrder] step: update');
           await sdk.admin.draftOrder.update(draftOrderId, {
@@ -669,12 +667,10 @@ export const useCompleteDraftOrder = (
           }
 
           // Updating addresses and cancelling an edit can change the amount due.
-          const { draft_order: confirmedDraft } = await sdk.admin.draftOrder.retrieve(draftOrderId, {
+          const confirmation = await sdk.admin.draftOrder.retrieve(draftOrderId, {
             fields: 'id,status,total,currency_code',
           });
-          if (confirmedDraft.status !== 'draft') {
-            throw new OrderReconciliationRequired(confirmedDraft.id);
-          }
+          const confirmedDraft = requireDraftOrderForCompletion(draftOrderId, confirmation);
           validateTenderCurrency(tenders, confirmedDraft.currency_code);
           validateTenderTotal(tenders, confirmedDraft.total);
         },
