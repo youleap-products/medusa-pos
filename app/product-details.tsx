@@ -103,13 +103,19 @@ const ProductDetails: React.FC<{ animateOut: (callback?: () => void) => void }> 
   }>();
   const { productId, productName } = params;
   const productQuery = useProduct(productId);
-  const selectedVariant = productQuery.data?.product.variants?.find((variant) => {
+  const product = productQuery.data?.product;
+  const selectedVariant = product?.variants?.find((variant) => {
     return Object.entries(selectedOptions).every(([optionId, value]) =>
       variant.options?.some((option) => option.option_id === optionId && option.value === value),
     );
   });
+  const productOptions = product?.options ?? [];
+  const completeStockSelection = productOptions.length
+    ? productOptions.every((option) => selectedOptions[option.id] !== undefined)
+    : product?.variants?.length === 1;
+  const stockVariant = completeStockSelection ? selectedVariant : undefined;
   const stockLocation = settings.data?.stock_location;
-  const locationStock = useLocationStock(selectedVariant?.id, stockLocation?.id);
+  const locationStock = useLocationStock(stockVariant?.id, stockLocation?.id);
   const addToDraftOrder = useAddToDraftOrder({
     onError: (error) => {
       console.error('Error adding items to draft order:', error);
@@ -261,7 +267,7 @@ const ProductDetails: React.FC<{ animateOut: (callback?: () => void) => void }> 
               className="mb-4"
             /> */}
 
-          {selectedVariant && (
+          {stockVariant && (
             <View className="mb-4 rounded-xl border border-gray-200 p-3">
               <Text accessibilityLiveRegion="polite">
                 {locationStock.isFetching
