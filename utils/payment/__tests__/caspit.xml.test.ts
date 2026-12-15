@@ -4,6 +4,7 @@ import {
   buildVoidXml,
   buildQueryXml,
   buildCommTestXml,
+  getCaspitChargeCurrencyError,
   type CaspitWireConfig,
 } from '../providers/caspit/caspit-xml';
 
@@ -33,6 +34,18 @@ describe('buildChargeXml', () => {
   it('sets currency to 376 (NIS)', () => {
     const xml = buildChargeXml({ amount: 10000, orderId: 'order-123' }, mockConfig);
     expect(extractTag(xml, 'Currency')).toBe('376');
+  });
+
+  it.each(['ils', 'ILS', ' ILS '])('allows card collection in the terminal currency %p', currency => {
+    expect(getCaspitChargeCurrencyError(currency)).toBeUndefined();
+  });
+
+  it.each(['USD', 'EUR', '376'])('rejects a different or noncanonical order currency %p', currency => {
+    expect(getCaspitChargeCurrencyError(currency)).toBe('This card terminal supports ILS only.');
+  });
+
+  it.each([undefined, '', ' '])('requires confirmed order currency when the value is %p', currency => {
+    expect(getCaspitChargeCurrencyError(currency)).toContain('verify its currency');
   });
 
   it('sets PanEntryMode to PinPad', () => {

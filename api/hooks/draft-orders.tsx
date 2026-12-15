@@ -103,7 +103,7 @@ export const useDraftOrderOrOrder = (draftOrderId: string) => {
       return sdk.admin.draftOrder
         .retrieve(draftOrderId, {
           fields:
-            '+tax_total,+discount_total,+subtotal,+total,+items.variant.options.*,+items.variant.options.option.*,+items.variant.inventory_quantity,+items.adjustments.*,+customer.*',
+            '+currency_code,+tax_total,+discount_total,+subtotal,+total,+items.variant.options.*,+items.variant.options.option.*,+items.variant.inventory_quantity,+items.adjustments.*,+customer.*',
         })
         .then((res) => res.draft_order)
         .catch(async () => {

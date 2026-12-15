@@ -33,6 +33,7 @@ import { Text } from '@/components/ui/Text';
 import { useSettings } from '@/contexts/settings';
 import { applyDraftTender, getOrderCompletionPresentation, OrderReconciliationRequired } from '@/utils/payment/order-completion';
 import { paymentService } from '@/utils/payment/PaymentService';
+import { getCaspitChargeCurrencyError } from '@/utils/payment/providers/caspit/caspit-xml';
 import { parseTenderAmount } from '@/utils/payment/tender-total';
 import { orderCompletionStorage } from '@/utils/storage';
 import { shortenXfield } from '@/utils/payment/xfield';
@@ -354,8 +355,11 @@ export default function CheckoutScreen() {
     [shippingOptions.data, shippingOptionId],
   );
 
+  const draftCurrencyCode = draftOrder.data?.currency_code?.trim();
+  const displayDraftCurrencyCode = /^[a-z]{3}$/i.test(draftCurrencyCode ?? '') ? draftCurrencyCode : undefined;
   const currencyCode =
-    draftOrder.data?.region?.currency_code || settings.data?.region?.currency_code;
+    displayDraftCurrencyCode || draftOrder.data?.region?.currency_code || settings.data?.region?.currency_code;
+  const cardCurrencyError = selectedMethod === 'card' ? getCaspitChargeCurrencyError(draftCurrencyCode) : undefined;
 
   /** Format an agorot/cents integer as a localized currency string. */
   const fmt = React.useCallback(
@@ -415,7 +419,7 @@ export default function CheckoutScreen() {
     if (!draftOrderId) return;
     if (review.current) return requireReview();
     if (completingDraft || charging.current || removing.current || remaining <= 0) return;
-    if (requestedAmount <= 0) return;
+    if (cardCurrencyError || requestedAmount <= 0) return;
     // Clamp to remaining so a single tender never overpays the order. Cash
     // overpayment is a cashier-side concern (count back change manually) — we
     // record only what was applied to the sale.
@@ -476,7 +480,7 @@ export default function CheckoutScreen() {
     } finally {
       charging.current = false;
     }
-  }, [draftOrderId, requestedAmount, remaining, selectedMethod, addTender, completingDraft, recordCashTender, tenders]);
+  }, [draftOrderId, cardCurrencyError, requestedAmount, remaining, selectedMethod, addTender, completingDraft, recordCashTender, tenders]);
 
   const handleRemoveTender = React.useCallback(
     async (tender: Tender) => {
@@ -838,6 +842,7 @@ export default function CheckoutScreen() {
                     {amountInput.trim() && remaining > 0 && requestedAmount <= 0 ? (
                       <Text className="mt-1 text-error-500">Enter a positive amount with up to two decimal places.</Text>
                     ) : null}
+                    {cardCurrencyError ? <Text className="mt-1 text-error-500">{cardCurrencyError}</Text> : null}
                   </View>
                 </>
               )}
@@ -865,7 +870,7 @@ export default function CheckoutScreen() {
                   <Button
                     className="flex-1"
                     onPress={handleAddTender}
-                    disabled={!isDraftOrder || completeOrder.isPending || requestedAmount <= 0}
+                    disabled={!isDraftOrder || completeOrder.isPending || !!cardCurrencyError || requestedAmount <= 0}
                   >
                     Add {selectedMethod === 'cash' ? 'cash' : 'card'}
                   </Button>
