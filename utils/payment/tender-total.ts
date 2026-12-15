@@ -30,10 +30,26 @@ export function validateTenderCurrency(tenders: readonly { currencyCode: string 
   if (error) throw new Error(error);
 }
 
+type TenderDraftSnapshot = { id?: string; status?: string; total?: number; currency_code?: string };
+
+function getOrderTotalMinorUnits(draftTotal: number | undefined): number | undefined {
+  const total = typeof draftTotal === 'number' && draftTotal >= 0 ? Math.round(draftTotal * 100) : NaN;
+  return Number.isSafeInteger(total) ? total : undefined;
+}
+
+export function matchesTenderDraft(
+  draft: TenderDraftSnapshot | undefined,
+  expected: { id: string; totalMinorUnits: number; currencyCode: string },
+): boolean {
+  if (draft?.id !== expected.id || draft.status !== 'draft') return false;
+  if (getTenderCurrencyError([{ currencyCode: expected.currencyCode }], draft.currency_code)) return false;
+  return getOrderTotalMinorUnits(draft.total) === expected.totalMinorUnits;
+}
+
 /** Check the applied tender amounts before converting the Medusa draft. */
 export function validateTenderTotal(tenders: readonly TenderForValidation[], draftTotal: number | undefined) {
-  const total = typeof draftTotal === 'number' && draftTotal >= 0 ? Math.round(draftTotal * 100) : NaN;
-  if (!Number.isSafeInteger(total)) {
+  const total = getOrderTotalMinorUnits(draftTotal);
+  if (total === undefined) {
     throw new Error('Cannot verify the current order total. Review the order before completing it.');
   }
   if (tenders.length === 0) {

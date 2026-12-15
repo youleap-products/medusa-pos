@@ -31,10 +31,11 @@ import { Dialog } from '@/components/ui/Dialog';
 import { Layout } from '@/components/ui/Layout';
 import { Text } from '@/components/ui/Text';
 import { useSettings } from '@/contexts/settings';
+import { useMedusaSdk } from '@/contexts/auth';
 import { applyDraftTender, getOrderCompletionPresentation, OrderReconciliationRequired } from '@/utils/payment/order-completion';
 import { paymentService } from '@/utils/payment/PaymentService';
 import { getCaspitChargeCurrencyError } from '@/utils/payment/providers/caspit/caspit-xml';
-import { getTenderCurrencyError, parseTenderAmount } from '@/utils/payment/tender-total';
+import { getTenderCurrencyError, matchesTenderDraft, parseTenderAmount } from '@/utils/payment/tender-total';
 import { orderCompletionStorage } from '@/utils/storage';
 import { shortenXfield } from '@/utils/payment/xfield';
 import { hardwareService } from '@/utils/hardware/HardwareService';
@@ -43,7 +44,7 @@ import { useTenders, type Tender, type TenderMethod } from '@/hooks/useTenders';
 import { useShippingOptions } from '@/api/hooks/shipping-options';
 import { AdminDraftOrder, AdminOrderLineItem, AdminPromotion } from '@medusajs/types';
 import { FlashList, ListRenderItem } from '@shopify/flash-list';
-import { router, useLocalSearchParams, usePathname } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams, usePathname } from 'expo-router';
 import React from 'react';
 import { ActivityIndicator, Image, Pressable, TextInput, TouchableOpacity, View } from 'react-native';
 import * as z from 'zod/v4';
@@ -309,6 +310,7 @@ export default function CheckoutScreen() {
   const pathName = usePathname();
   const { draftOrderId } = useLocalSearchParams<{ draftOrderId: string }>();
   const settings = useSettings();
+  const sdk = useMedusaSdk();
   const draftOrder = useDraftOrderOrOrder(draftOrderId);
   const currentDraftOrder = useCurrentDraftOrder();
   const completeOrder = useCompleteDraftOrder(draftOrderId);
@@ -341,6 +343,7 @@ export default function CheckoutScreen() {
   const [addState, setAddState] = React.useState<AddTenderState>('idle');
   const [addError, setAddError] = React.useState<PaymentError>({});
   const [chargingAmount, setChargingAmount] = React.useState<number>(0);
+  const [verifyingTender, setVerifyingTender] = React.useState(false);
 
   // Shipping option picker — optional. POS sales default to in-store pickup
   // (no shipping_option_id), so we don't auto-pick. The cashier opens the
@@ -411,6 +414,11 @@ export default function CheckoutScreen() {
   const charging = React.useRef(false);
   const review = React.useRef(false);
   const removing = React.useRef(false);
+  const checkoutFocus = React.useRef<symbol | undefined>(undefined);
+  useFocusEffect(React.useCallback(() => {
+    checkoutFocus.current = Symbol(draftOrderId);
+    return () => { checkoutFocus.current = undefined; };
+  }, [draftOrderId]));
   const recordCashTender = React.useMemo(() => createCashTenderRecorder<readonly Tender[]>(), [draftOrderId]);
   const requireReview = () => {
     review.current = true;
@@ -418,7 +426,8 @@ export default function CheckoutScreen() {
   };
 
   const handleAddTender = React.useCallback(async () => {
-    if (!draftOrderId) return;
+    const focus = checkoutFocus.current;
+    if (!draftOrderId || !focus) return;
     if (review.current) return requireReview();
     if (completingDraft || charging.current || removing.current || remaining <= 0) return;
     if (!draftCurrencyCode || addTenderCurrencyError || requestedAmount <= 0) return;
@@ -428,8 +437,24 @@ export default function CheckoutScreen() {
     const amount = Math.min(requestedAmount, remaining);
 
     charging.current = true;
+    setVerifyingTender(true);
     try {
       await applyDraftTender(draftOrderId, orderCompletionStorage(draftOrderId), async () => {
+        const confirmedDraft = await sdk.admin.draftOrder.retrieve(draftOrderId, {
+          fields: 'id,status,total,currency_code',
+        }).catch(() => { throw new Error('Could not verify the current cart. Check your connection and refresh the cart.'); });
+        if (checkoutFocus.current !== focus) return;
+        setVerifyingTender(false);
+        if (!matchesTenderDraft(confirmedDraft?.draft_order, {
+          id: draftOrderId,
+          totalMinorUnits: orderTotalAgorot,
+          currencyCode: draftCurrencyCode,
+        })) {
+          void draftOrder.refetch();
+          Alert.alert('Cart changed', 'Review the updated cart and payment amount before continuing.');
+          return;
+        }
+
         if (selectedMethod === 'cash') {
           try {
             await recordCashTender(
@@ -479,11 +504,14 @@ export default function CheckoutScreen() {
         }
       });
     } catch (error) {
-      Alert.alert('Payment unavailable', error instanceof Error ? error.message : 'Check the cart before taking payment.');
+      if (checkoutFocus.current === focus) {
+        Alert.alert('Payment unavailable', error instanceof Error ? error.message : 'Check the cart before taking payment.');
+      }
     } finally {
+      setVerifyingTender(false);
       charging.current = false;
     }
-  }, [draftOrderId, draftCurrencyCode, addTenderCurrencyError, requestedAmount, remaining, selectedMethod, addTender, completingDraft, recordCashTender, tenders]);
+  }, [draftOrderId, draftOrder.refetch, sdk, orderTotalAgorot, draftCurrencyCode, addTenderCurrencyError, requestedAmount, remaining, selectedMethod, addTender, completingDraft, recordCashTender, tenders]);
 
   const handleRemoveTender = React.useCallback(
     async (tender: Tender) => {
@@ -857,7 +885,7 @@ export default function CheckoutScreen() {
                   variant="outline"
                   className="flex-1"
                   onPress={() => router.back()}
-                  disabled={!isDraftOrder || completeOrder.isPending}
+                  disabled={!isDraftOrder || completeOrder.isPending || verifyingTender}
                 >
                   Back
                 </Button>
@@ -874,7 +902,8 @@ export default function CheckoutScreen() {
                   <Button
                     className="flex-1"
                     onPress={handleAddTender}
-                    disabled={!isDraftOrder || completeOrder.isPending || !!addTenderCurrencyError || requestedAmount <= 0}
+                    disabled={!isDraftOrder || completeOrder.isPending || verifyingTender || !!addTenderCurrencyError || requestedAmount <= 0}
+                    isPending={verifyingTender}
                   >
                     Add {selectedMethod === 'cash' ? 'cash' : 'card'}
                   </Button>

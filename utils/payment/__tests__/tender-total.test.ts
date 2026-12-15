@@ -1,4 +1,4 @@
-import { parseTenderAmount, validateTenderCurrency, validateTenderTotal } from '../tender-total';
+import { matchesTenderDraft, parseTenderAmount, validateTenderCurrency, validateTenderTotal } from '../tender-total';
 
 const mixedTenders = [
   { method: 'cash' as const, amount: 2850 },
@@ -33,6 +33,25 @@ test('rejects different currency on any one of the existing tenders', () => {
 
 test.each([undefined, '', '376'])('requires an authoritative order currency when the source returns %p', currency => {
   expect(() => validateTenderCurrency([], currency)).toThrow('verify its currency');
+});
+
+const tenderDraft = { id: 'order_draft', status: 'draft', total: 41.3, currency_code: 'ils' };
+const displayedDraft = { id: 'order_draft', totalMinorUnits: 4130, currencyCode: 'ILS' };
+
+test('permits hardware when the latest draft matches the displayed total and currency', () => {
+  expect(matchesTenderDraft(tenderDraft, displayedDraft)).toBe(true);
+});
+
+test.each([
+  undefined,
+  { ...tenderDraft, id: 'order_other' },
+  { ...tenderDraft, status: 'completed' },
+  { ...tenderDraft, total: 41.31 },
+  { ...tenderDraft, total: undefined },
+  { ...tenderDraft, currency_code: 'usd' },
+  { ...tenderDraft, currency_code: undefined },
+])('requires review before hardware when Medusa returns %p', draft => {
+  expect(matchesTenderDraft(draft, displayedDraft)).toBe(false);
 });
 
 test('accepts mixed cash and card with the same total as the current draft', () => {
