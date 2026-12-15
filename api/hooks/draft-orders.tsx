@@ -1,3 +1,4 @@
+import { recordPayments } from '@/utils/payment/safety';
 import { useMedusaSdk } from '@/contexts/auth';
 import { useSettings } from '@/contexts/settings';
 import { isFetchError, showErrorToast } from '@/utils/errors';
@@ -637,42 +638,13 @@ export const useCompleteDraftOrder = (
       // remain in storage or the next addItems will 500 against a non-draft order.
       await draftOrderStorage.clear();
 
-      // Record each tender via the custom POS payments route. The backend
-      // orchestrates createPaymentSessions + capturePayment per tender against
-      // the auto-created payment collection, matching the "one payment_collection
-      // with N sessions" model Medusa documents for split payments.
-      //
-      // TODO(backend): implement `POST /admin/orders/:id/pos-payments` on
-      // medusa-backend. Until that ships we fall back to markAsPaid against
-      // the auto-created collection so the order reaches `paid` status —
-      // otherwise Medusa blocks fulfillment on an unpaid order. We lose the
-      // per-tender breakdown in Medusa (still preserved on the printed
-      // receipt) but the order is at least usable end-to-end.
-      console.log('[completeOrder] step: pos-payments', tenders);
-      try {
-        await sdk.client.fetch(`/admin/orders/${draftOrderId}/pos-payments`, {
+      // Never substitute a generic paid flag for the provider ledger.
+      await recordPayments(() =>
+        sdk.client.fetch(`/admin/orders/${draftOrderId}/pos-payments`, {
           method: 'POST',
           body: { tenders },
-        });
-        console.log('[completeOrder] pos-payments recorded');
-      } catch (e: any) {
-        if (e?.status === 404) {
-          console.warn('[completeOrder] pos-payments route 404 — falling back to markAsPaid');
-          const { order: converted } = await sdk.admin.order.retrieve(draftOrderId, {
-            fields: '+payment_collections.*',
-          });
-          const collectionId = converted.payment_collections?.[0]?.id;
-          if (collectionId) {
-            await sdk.admin.paymentCollection.markAsPaid(collectionId, { order_id: draftOrderId });
-            console.log('[completeOrder] markAsPaid fallback done');
-          } else {
-            console.warn('[completeOrder] no payment_collection on order — leaving unpaid');
-          }
-        } else {
-          console.error('[completeOrder] pos-payments failed status=', e?.status, 'message=', e?.message);
-          throw e;
-        }
-      }
+        }),
+      );
 
       // Stash the cashier's chosen shipping option in order metadata so
       // `useFulfillOrder` can pass it to `createFulfillment.shipping_option_id`
