@@ -38,16 +38,32 @@ const orderStatusLabels = new Map([
   ['archived', 'Archived'],
 ]);
 
+const paymentStatusLabels = new Map([
+  ['not_paid', 'Not paid'],
+  ['awaiting', 'Awaiting payment'],
+  ['authorized', 'Authorized'],
+  ['partially_authorized', 'Partially authorized'],
+  ['captured', 'Captured'],
+  ['partially_captured', 'Partially captured'],
+  ['partially_refunded', 'Partially refunded'],
+  ['refunded', 'Refunded'],
+  ['canceled', 'Canceled'],
+  ['requires_action', 'Requires action'],
+]);
+
 export const reconciliationOrderStatusQuery = (
   orderId: string | undefined,
-  readOrder: (id: string) => Promise<{ order?: { id?: string; status?: string } }>,
+  readOrder: (id: string) => Promise<{ order?: { id?: string; status?: string; payment_status?: string } }>,
 ) => queryOptions({
   queryKey: ['orders', 'pos-reconciliation', orderId],
   queryFn: async () => {
     if (!orderId) return null;
     const { order } = await readOrder(orderId);
-    if (order?.id !== orderId || !order.status) return null;
-    return orderStatusLabels.get(order.status) ?? null;
+    if (order?.id !== orderId) return null;
+
+    const orderStatus = order.status ? orderStatusLabels.get(order.status) : undefined;
+    const paymentStatus = order.payment_status ? paymentStatusLabels.get(order.payment_status) : undefined;
+    return orderStatus || paymentStatus ? { orderStatus, paymentStatus } : null;
   },
   enabled: !!orderId,
   retry: false,

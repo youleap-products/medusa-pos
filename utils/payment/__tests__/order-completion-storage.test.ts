@@ -169,14 +169,19 @@ test('switching carts waits for earlier cleanup of the active cart', async () =>
   await expect(draftOrderStorage.get()).resolves.toBe('new_cart');
 });
 
-test('reads the exact order status without releasing payment reconciliation', async () => {
+test('reads order and payment statuses separately without releasing reconciliation', async () => {
   const client = new QueryClient();
-  const readOrder = jest.fn().mockResolvedValue({ order: { id: 'order_recovery', status: 'completed' } });
+  const readOrder = jest.fn().mockResolvedValue({
+    order: { id: 'order_recovery', status: 'completed', payment_status: 'partially_captured' },
+  });
   const recovery = orderCompletionStorage('draft_recovery');
   await recovery.recordOrderId('order_recovery');
 
   try {
-    await expect(client.fetchQuery(reconciliationOrderStatusQuery('order_recovery', readOrder))).resolves.toBe('Completed');
+    await expect(client.fetchQuery(reconciliationOrderStatusQuery('order_recovery', readOrder))).resolves.toEqual({
+      orderStatus: 'Completed',
+      paymentStatus: 'Partially captured',
+    });
     expect(readOrder).toHaveBeenCalledTimes(1);
     expect(readOrder).toHaveBeenCalledWith('order_recovery');
     await expect(recovery.isPending()).resolves.toBe(true);
@@ -187,14 +192,42 @@ test('reads the exact order status without releasing payment reconciliation', as
 
 test.each([
   {},
-  { order: { id: 'different_order', status: 'completed' } },
-  { order: { id: 'order_recovery', status: 'unknown' } },
+  { order: { id: 'different_order', status: 'completed', payment_status: 'captured' } },
+  { order: { id: 'order_recovery', status: 'unknown', payment_status: 'unknown' } },
 ])('withholds an unverified order status for %p', async (response) => {
   const client = new QueryClient();
   const readOrder = jest.fn().mockResolvedValue(response);
 
   try {
     await expect(client.fetchQuery(reconciliationOrderStatusQuery('order_recovery', readOrder))).resolves.toBeNull();
+  } finally {
+    client.clear();
+  }
+});
+
+test.each([undefined, 'unrecognized'])('does not infer payment status from a completed order when payment is %p', async (payment_status) => {
+  const client = new QueryClient();
+  const readOrder = jest.fn().mockResolvedValue({ order: { id: 'order_recovery', status: 'completed', payment_status } });
+
+  try {
+    await expect(client.fetchQuery(reconciliationOrderStatusQuery('order_recovery', readOrder))).resolves.toEqual({
+      orderStatus: 'Completed',
+      paymentStatus: undefined,
+    });
+  } finally {
+    client.clear();
+  }
+});
+
+test('shows the known payment status independently of an absent order status', async () => {
+  const client = new QueryClient();
+  const readOrder = jest.fn().mockResolvedValue({ order: { id: 'order_recovery', payment_status: 'awaiting' } });
+
+  try {
+    await expect(client.fetchQuery(reconciliationOrderStatusQuery('order_recovery', readOrder))).resolves.toEqual({
+      orderStatus: undefined,
+      paymentStatus: 'Awaiting payment',
+    });
   } finally {
     client.clear();
   }

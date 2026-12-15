@@ -572,20 +572,23 @@ export default function CheckoutScreen() {
             <View className="items-center gap-2">
               <Text selectable>Order ID: {reconciliationOrderId}</Text>
               {serverOrderStatus.isPaused ? (
-                <Text>Connect to check the order status.</Text>
+                <Text>Connect to check the order and payment status.</Text>
               ) : serverOrderStatus.isFetching ? (
-                <Text>Checking order status…</Text>
+                <Text>Checking order and payment status…</Text>
               ) : serverOrderStatus.isFetchedAfterMount && !serverOrderStatus.isError && serverOrderStatus.data ? (
-                <Text>Order status in Medusa: {serverOrderStatus.data}</Text>
+                <>
+                  <Text>Order status in Medusa: {serverOrderStatus.data.orderStatus ?? 'Unavailable'}</Text>
+                  <Text>Payment status in Medusa: {serverOrderStatus.data.paymentStatus ?? 'Unavailable'}</Text>
+                </>
               ) : (
-                <Text>Order status unavailable.</Text>
+                <Text>Order and payment status unavailable.</Text>
               )}
               <Button
                 variant="outline"
                 disabled={serverOrderStatus.isFetching || serverOrderStatus.isPaused}
                 onPress={() => { serverOrderStatus.refetch(); }}
               >
-                Refresh order status
+                Refresh Medusa status
               </Button>
             </View>
           ) : draftOrderId ? (

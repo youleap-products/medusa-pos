@@ -21,7 +21,7 @@ const PER_PAGE = 20;
 export const useReconciliationOrderStatus = (orderId?: string) => {
   const sdk = useMedusaSdk();
   return useQuery(reconciliationOrderStatusQuery(orderId, id =>
-    sdk.admin.order.retrieve(id, { fields: 'id,status' }),
+    sdk.admin.order.retrieve(id, { fields: 'id,status,payment_status' }),
   ));
 };
 
