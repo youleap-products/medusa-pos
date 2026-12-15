@@ -71,7 +71,7 @@ export async function readMedusaLocationStock(
 ): Promise<LocationStock> {
   const [variant, ...otherVariants] = await listVariants(variantId);
   const items = variant?.inventory_items;
-  if (otherVariants.length || variant?.id !== variantId || !variant.manage_inventory || !items?.length) {
+  if (otherVariants.length || variant?.id !== variantId || variant.manage_inventory !== true || !items?.length) {
     return unconfirmed;
   }
 

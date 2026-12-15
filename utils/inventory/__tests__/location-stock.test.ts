@@ -61,6 +61,16 @@ describe('Medusa stock for a register location', () => {
     },
   );
 
+  it('requires an explicit boolean from Medusa before reporting managed stock', async () => {
+    const malformedVariant = JSON.parse(JSON.stringify({ ...variant, manage_inventory: 'false' }));
+    const listLevels = jest.fn(async (id: string) => [level(id, 10)]);
+
+    await expect(
+      readMedusaLocationStock(variantId, locationId, async () => [malformedVariant], listLevels),
+    ).resolves.toEqual({ status: 'unconfirmed' });
+    expect(listLevels).not.toHaveBeenCalled();
+  });
+
   it('never treats an unmanaged variant without location evidence as stocked', async () => {
     const listLevels = jest.fn();
 
