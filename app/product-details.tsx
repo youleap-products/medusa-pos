@@ -8,8 +8,9 @@ import { OptionPicker } from '@/components/ui/OptionPicker';
 import { QuantityPicker } from '@/components/ui/QuantityPicker';
 import { Text } from '@/components/ui/Text';
 import { useSettings } from '@/contexts/settings';
-import { resolveStockVariant } from '@/utils/inventory/location-stock';
+import { getLocationStockDisplay, resolveStockVariant } from '@/utils/inventory/location-stock';
 import { AdminProductImage } from '@medusajs/types';
+import { useIsRestoring } from '@tanstack/react-query';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import * as React from 'react';
 import { Image, ScrollView, View } from 'react-native';
@@ -116,6 +117,11 @@ const ProductDetails: React.FC<{ animateOut: (callback?: () => void) => void }> 
     stockSelection.status === 'matched' ? stockSelection.variantId : undefined,
     stockLocation?.id,
   );
+  const isRestoring = useIsRestoring();
+  const stockDisplay =
+    stockSelection.status === 'matched' && stockLocation?.id
+      ? getLocationStockDisplay(locationStock, isRestoring)
+      : ({ status: 'unconfirmed' } as const);
   const addToDraftOrder = useAddToDraftOrder({
     onError: (error) => {
       console.error('Error adding items to draft order:', error);
@@ -270,13 +276,10 @@ const ProductDetails: React.FC<{ animateOut: (callback?: () => void) => void }> 
           {stockSelection.status !== 'incomplete' && (
             <View className="mb-4 rounded-xl border border-gray-200 p-3">
               <Text accessibilityLiveRegion="polite">
-                {locationStock.isFetching
+                {stockDisplay.status === 'checking'
                   ? 'Checking stock at the register location…'
-                  : stockSelection.status === 'matched' &&
-                      !locationStock.isPaused &&
-                      locationStock.isSuccess &&
-                      locationStock.data.status === 'reported'
-                    ? `Medusa reports ${locationStock.data.units} units at ${stockLocation?.name}.`
+                  : stockDisplay.status === 'reported'
+                    ? `Medusa reports ${stockDisplay.units} units at ${stockLocation?.name}.`
                     : 'Stock at the register location could not be confirmed.'}
               </Text>
               <Text className="text-sm text-gray-500">Pickup availability is unconfirmed.</Text>

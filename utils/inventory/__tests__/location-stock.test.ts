@@ -1,4 +1,4 @@
-import { readMedusaLocationStock, resolveStockVariant } from '../location-stock';
+import { getLocationStockDisplay, readMedusaLocationStock, resolveStockVariant } from '../location-stock';
 
 const locationId = 'sl_selected';
 const variantId = 'variant_sample';
@@ -113,5 +113,36 @@ describe('stock variant selection', () => {
   it('accepts a singleton without options and treats several optionless variants as ambiguous', () => {
     expect(resolveStockVariant([], [{ id: 'only' }], {})).toEqual({ status: 'matched', variantId: 'only' });
     expect(resolveStockVariant([], [{ id: 'first' }, { id: 'second' }], {})).toEqual({ status: 'unconfirmed' });
+  });
+});
+
+describe('register location stock display', () => {
+  const fresh = {
+    isFetchedAfterMount: true,
+    isFetching: false,
+    isPaused: false,
+    isSuccess: true,
+    data: { status: 'reported', units: 4 } as const,
+  };
+
+  it('waits for a new read after receiving a persisted stock count', () => {
+    expect(getLocationStockDisplay(fresh, true)).toEqual({ status: 'checking' });
+    expect(getLocationStockDisplay({ ...fresh, isFetchedAfterMount: false }, false)).toEqual({
+      status: 'unconfirmed',
+    });
+    expect(getLocationStockDisplay({ ...fresh, isFetching: true }, false)).toEqual({ status: 'checking' });
+  });
+
+  it('does not reuse the old number after a paused or failed request', () => {
+    expect(getLocationStockDisplay({ ...fresh, isPaused: true }, false)).toEqual({ status: 'unconfirmed' });
+    expect(getLocationStockDisplay({ ...fresh, isSuccess: false }, false)).toEqual({ status: 'unconfirmed' });
+  });
+
+  it('renders fresh reports, including a verified zero', () => {
+    expect(getLocationStockDisplay(fresh, false)).toEqual({ status: 'reported', units: 4 });
+    expect(getLocationStockDisplay({ ...fresh, data: { status: 'reported', units: 0 } }, false)).toEqual({
+      status: 'reported',
+      units: 0,
+    });
   });
 });

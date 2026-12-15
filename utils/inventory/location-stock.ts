@@ -1,6 +1,27 @@
 import type { AdminInventoryLevel, AdminProductVariant } from '@medusajs/types';
+import type { UseQueryResult } from '@tanstack/react-query';
 
 export type LocationStock = { status: 'reported'; units: number } | { status: 'unconfirmed' };
+
+type StockQuery = Pick<
+  UseQueryResult<LocationStock>,
+  'isFetchedAfterMount' | 'isFetching' | 'isPaused' | 'isSuccess' | 'data'
+>;
+
+export function getLocationStockDisplay(
+  query: StockQuery,
+  isRestoring: boolean,
+): LocationStock | { status: 'checking' } {
+  if (isRestoring || query.isFetching) {
+    return { status: 'checking' };
+  }
+
+  if (query.isFetchedAfterMount && !query.isPaused && query.isSuccess && query.data?.status === 'reported') {
+    return query.data;
+  }
+
+  return unconfirmed;
+}
 
 type StockVariantSelection =
   | { status: 'incomplete' }
