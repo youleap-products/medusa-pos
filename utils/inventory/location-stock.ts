@@ -39,6 +39,13 @@ export function resolveStockVariant(
     return { status: 'incomplete' };
   }
 
+  if (
+    Object.keys(selection).length !== options.length ||
+    new Set(options.map((option) => option.id)).size !== options.length
+  ) {
+    return { status: 'unconfirmed' };
+  }
+
   const [match, secondMatch] = variants.filter((variant) =>
     options.every((option) =>
       variant.options?.some(
@@ -46,7 +53,9 @@ export function resolveStockVariant(
       ),
     ),
   );
-  return match && !secondMatch ? { status: 'matched', variantId: match.id } : { status: 'unconfirmed' };
+  return match && !secondMatch && (match.options?.length ?? 0) === options.length
+    ? { status: 'matched', variantId: match.id }
+    : { status: 'unconfirmed' };
 }
 
 type InventoryVariant = Pick<AdminProductVariant, 'id' | 'manage_inventory' | 'inventory_items'>;

@@ -106,6 +106,21 @@ describe('stock variant selection', () => {
     expect(resolveStockVariant(options, [blue], selection)).toEqual({ status: 'unconfirmed' });
   });
 
+  it('does not display stock for an option left over from a different product', () => {
+    expect(resolveStockVariant(options, [green], { ...selection, material: 'leather' })).toEqual({
+      status: 'unconfirmed',
+    });
+  });
+
+  it('rejects conflicting values for the same variant option', () => {
+    const conflicting = { ...green, options: [...green.options, { option_id: 'size', value: 'L' }] };
+    expect(resolveStockVariant(options, [conflicting], selection)).toEqual({ status: 'unconfirmed' });
+  });
+
+  it('does not resolve a variant with choices when product options are missing', () => {
+    expect(resolveStockVariant([], [green], {})).toEqual({ status: 'unconfirmed' });
+  });
+
   it('waits for the cashier to choose every option', () => {
     expect(resolveStockVariant(options, [blue, green], { size: 'M' })).toEqual({ status: 'incomplete' });
   });
