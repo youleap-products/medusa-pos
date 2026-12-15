@@ -6,9 +6,9 @@ test('explicit live provider and local simulation', () => {
   expect(providerKey('ashrait', false)).toBe('ashrait');
   expect(providerKey('mock', true)).toBe('mock');
 });
-test('no cancellation without original transaction', async () => {
+test.each([undefined, '  '])('no cancellation without original transaction %p', async (uid) => {
   const cancel = jest.fn();
-  await expect(confirmRemoval(undefined, cancel)).rejects.toThrow();
+  await expect(confirmRemoval(uid, cancel)).rejects.toThrow();
   expect(cancel).not.toHaveBeenCalled();
 });
 test('decline and timeout keep payment', async () => {

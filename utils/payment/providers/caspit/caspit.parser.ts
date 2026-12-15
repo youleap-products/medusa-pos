@@ -38,6 +38,14 @@ export function parseResponse(xml: string | null | undefined): PaymentResult {
   }
 
   try {
+    // Never select a first approval or decline from an ambiguous flat response.
+    const seen = new Set<string>();
+    for (const field of xml.matchAll(/<(ResultCode|Status|AshStatus|Uid)(?=[\s/>])/gi)) {
+      const key = field[1].toLowerCase();
+      if (seen.has(key)) throw new Error('Duplicate terminal response field');
+      seen.add(key);
+    }
+
     const resultCode = extractTag(xml, 'ResultCode');
     const status = extractTag(xml, 'Status');
     const ashStatus = extractTag(xml, 'AshStatus');

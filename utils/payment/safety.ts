@@ -7,7 +7,7 @@ export function providerKey(key: string | undefined, dev: boolean): PaymentProvi
 }
 
 export async function confirmRemoval(uid: string | undefined, cancel: (id: string) => Promise<PaymentResult>) {
-  if (!uid) throw new Error('Missing transaction ID');
+  if (!uid?.trim()) throw new Error('Missing transaction ID');
   const result = await cancel(uid);
   if (!result.success) throw new Error('Void not confirmed');
 }
@@ -54,6 +54,6 @@ export function createCashTenderRecorder<TenderSnapshot extends object>() {
 
 // View-local interlock only. POS-01 still requires a durable server attempt ledger.
 export function needsReview(result: PaymentResult) {
-  if (result.success) return !result.uid;
+  if (result.success) return !result.uid?.trim();
   return !['card', 'limit'].includes(result.errorCategory ?? '');
 }

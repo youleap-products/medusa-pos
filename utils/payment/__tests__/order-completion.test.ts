@@ -55,7 +55,7 @@ test('no terminal request is sent if the recovery marker cannot be written', asy
   expect(charge).not.toHaveBeenCalled();
 });
 
-test.each([{ success: true }, { success: false, errorCategory: 'comm' }] as const)(
+test.each([{ success: true }, { success: true, uid: '  ' }, { success: false, errorCategory: 'comm' }] as const)(
   'keep recovery pending for an ambiguous terminal response %p', async (response) => {
     const marker = createPendingMarker();
     const record = jest.fn();

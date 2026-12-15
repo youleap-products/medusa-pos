@@ -143,3 +143,13 @@ describe('parseResponse — null/empty/malformed', () => {
     expect(parseResponse(badXml).errorCode).toBe('PARSE_ERROR');
   });
 });
+
+test.each(['ResultCode', 'Status', 'AshStatus', 'Uid'])('rejects conflicting %s fields without claiming a decline', (field) => {
+  const extra = `<${field}>5</${field}>`;
+  for (const xml of [APPROVED.replace('<Response>', '<Response>' + extra), APPROVED.replace('</Response>', extra + '</Response>')]) {
+    const result = parseResponse(xml);
+    expect(result.success).toBe(false);
+    expect(result.errorCategory).toBeUndefined();
+    expect(result.uid).toBeUndefined();
+  }
+});
