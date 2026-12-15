@@ -153,3 +153,18 @@ test.each(['ResultCode', 'Status', 'AshStatus', 'Uid'])('rejects conflicting %s 
     expect(result.uid).toBeUndefined();
   }
 });
+
+describe('flat terminal response boundaries', () => {
+  it.each([
+    ['comment', '<!--' + APPROVED + '-->'],
+    ['CDATA', '<Response><![CDATA[' + APPROVED + ']]></Response>'],
+    ['longer opening tag', APPROVED.replace('<Status>', '<StatusText>')],
+    ['self-closing status with trailing text', APPROVED.replace('<Status>', '<Status/>')],
+  ])('does not authorize from %s', (_, xml) => {
+    expect(parseResponse(xml).success).toBe(false);
+  });
+
+  it('accepts a status field with an attribute', () => {
+    expect(parseResponse(APPROVED.replace('<Status>', '<Status id="1">')).success).toBe(true);
+  });
+});

@@ -11,7 +11,7 @@ import { getAshStatusInfo, getUserFacingMessage } from './ash-status';
  * @returns The trimmed tag content, or `undefined` if the tag is absent
  */
 function extractTag(xml: string, tag: string): string | undefined {
-  const match = xml.match(new RegExp(`<${tag}[^>]*>([^<]*)<\/${tag}>`, 'i'));
+  const match = xml.match(new RegExp(`<${tag}(?:\\s+[^<>/]*)?>([^<]*)<\/${tag}>`, 'i'));
   return match?.[1]?.trim();
 }
 
@@ -38,6 +38,9 @@ export function parseResponse(xml: string | null | undefined): PaymentResult {
   }
 
   try {
+    // The flat terminal format does not support comments, CDATA or declarations.
+    if (xml.includes("<!")) throw new Error("Unsupported terminal markup");
+
     // Never select a first approval or decline from an ambiguous flat response.
     const seen = new Set<string>();
     for (const field of xml.matchAll(/<(ResultCode|Status|AshStatus|Uid)(?=[\s/>])/gi)) {
