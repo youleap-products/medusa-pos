@@ -1,4 +1,4 @@
-import { parseTenderAmount, validateTenderTotal } from '../tender-total';
+import { parseTenderAmount, validateTenderCurrency, validateTenderTotal } from '../tender-total';
 
 const mixedTenders = [
   { method: 'cash' as const, amount: 2850 },
@@ -21,6 +21,19 @@ test.each(['', '0', '-4', '12.345', '12.50abc', '12.5.0', '1e2', '1,234.00', '90
   'rejects ambiguous or unsafe tender input %p before payment',
   input => expect(parseTenderAmount(input)).toBe(0),
 );
+
+test('compares supported currency codes without requiring identical case or padding', () => {
+  expect(() => validateTenderCurrency([{ currencyCode: 'ILS' }, { currencyCode: ' ils ' }], 'ils')).not.toThrow();
+});
+
+test('rejects different currency on any one of the existing tenders', () => {
+  expect(() => validateTenderCurrency([{ currencyCode: 'ils' }, { currencyCode: 'usd' }], 'ils'))
+    .toThrow('differs from an existing tender');
+});
+
+test.each([undefined, '', '376'])('requires an authoritative order currency when the source returns %p', currency => {
+  expect(() => validateTenderCurrency([], currency)).toThrow('verify its currency');
+});
 
 test('accepts mixed cash and card with the same total as the current draft', () => {
   expect(() => validateTenderTotal(mixedTenders, 41.3)).not.toThrow();

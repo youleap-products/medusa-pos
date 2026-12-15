@@ -13,6 +13,8 @@ export interface Tender {
   id: string;
   method: TenderMethod;
   amount: number;
+  /** Currency shown for this tender when it was taken. */
+  currencyCode: string;
   /** Caspit/Ashrait transaction Uid — present on successful card tenders, used for void/refund later. */
   caspit_uid?: string;
   /** Masked PAN as returned by the terminal. Card tenders only. */

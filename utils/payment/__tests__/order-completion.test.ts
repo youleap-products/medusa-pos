@@ -1,5 +1,5 @@
 import { FetchError } from '@medusajs/js-sdk';
-import { validateTenderTotal } from '../tender-total';
+import { validateTenderCurrency, validateTenderTotal } from '../tender-total';
 import {
   applyDraftTender,
   cancelDraftCheckout,
@@ -387,8 +387,8 @@ test.each([404, 500])('posting error %s leaves checkout for reconciliation', asy
 });
 
 const splitTenders = [
-  { method: 'cash' as const, amount: 450 },
-  { method: 'card' as const, amount: 550, caspit_uid: 'card-reference' },
+  { method: 'cash' as const, amount: 450, currencyCode: 'ils' },
+  { method: 'card' as const, amount: 550, caspit_uid: 'card-reference', currencyCode: 'ils' },
 ];
 
 test.each([undefined, 10.01])('keeps the order for reconciliation if the converted total is %p', async (total) => {
@@ -413,7 +413,8 @@ test('records split tenders when they match the converted order total', async ()
   const run = createOrderCompletion('matched-total-draft', marker);
   const postTenders = jest.fn();
 
-  await run(prepare, convert, async (order, acknowledge) => {
+  await run(prepare, async () => ({ ...await convert(), currencyCode: 'ils' }), async (order, acknowledge) => {
+    validateTenderCurrency(splitTenders, order.currencyCode);
     validateTenderTotal(splitTenders, order.total);
     await postTenders(order.id);
     await acknowledge();
@@ -422,6 +423,23 @@ test('records split tenders when they match the converted order total', async ()
   expect(postTenders).toHaveBeenCalledWith('confirmed-order-id');
   expect(marker.recordTenderPosting).toHaveBeenCalledWith('confirmed-order-id');
   expect(marker.clear).toHaveBeenCalledTimes(1);
+});
+
+test.each(['usd', undefined])('does not post tenders when the converted currency is %p, even when totals match', async (currencyCode) => {
+  const marker = createPendingMarker();
+  const run = createOrderCompletion('draft-with-unverified-currency', marker);
+  const postTenders = jest.fn();
+
+  await expect(run(prepare, async () => ({ id: 'converted-order', total: 10, currencyCode }), async (order, acknowledge) => {
+    validateTenderTotal(splitTenders, order.total);
+    validateTenderCurrency(splitTenders, order.currencyCode);
+    await postTenders(order.id);
+    await acknowledge();
+  })).rejects.toMatchObject({ name: 'OrderReconciliationRequired', orderId: 'converted-order', tendersPosted: false });
+
+  expect(marker.recordOrderId).toHaveBeenCalledWith('converted-order');
+  expect(postTenders).not.toHaveBeenCalled();
+  await expect(marker.isPending()).resolves.toBe(true);
 });
 
 test.each([

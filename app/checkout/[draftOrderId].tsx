@@ -34,7 +34,7 @@ import { useSettings } from '@/contexts/settings';
 import { applyDraftTender, getOrderCompletionPresentation, OrderReconciliationRequired } from '@/utils/payment/order-completion';
 import { paymentService } from '@/utils/payment/PaymentService';
 import { getCaspitChargeCurrencyError } from '@/utils/payment/providers/caspit/caspit-xml';
-import { parseTenderAmount } from '@/utils/payment/tender-total';
+import { getTenderCurrencyError, parseTenderAmount } from '@/utils/payment/tender-total';
 import { orderCompletionStorage } from '@/utils/storage';
 import { shortenXfield } from '@/utils/payment/xfield';
 import { hardwareService } from '@/utils/hardware/HardwareService';
@@ -359,7 +359,9 @@ export default function CheckoutScreen() {
   const displayDraftCurrencyCode = /^[a-z]{3}$/i.test(draftCurrencyCode ?? '') ? draftCurrencyCode : undefined;
   const currencyCode =
     displayDraftCurrencyCode || draftOrder.data?.region?.currency_code || settings.data?.region?.currency_code;
+  const tenderCurrencyError = getTenderCurrencyError(tenders, draftCurrencyCode);
   const cardCurrencyError = selectedMethod === 'card' ? getCaspitChargeCurrencyError(draftCurrencyCode) : undefined;
+  const addTenderCurrencyError = tenderCurrencyError ?? cardCurrencyError;
 
   /** Format an agorot/cents integer as a localized currency string. */
   const fmt = React.useCallback(
@@ -419,7 +421,7 @@ export default function CheckoutScreen() {
     if (!draftOrderId) return;
     if (review.current) return requireReview();
     if (completingDraft || charging.current || removing.current || remaining <= 0) return;
-    if (cardCurrencyError || requestedAmount <= 0) return;
+    if (!draftCurrencyCode || addTenderCurrencyError || requestedAmount <= 0) return;
     // Clamp to remaining so a single tender never overpays the order. Cash
     // overpayment is a cashier-side concern (count back change manually) — we
     // record only what was applied to the sale.
@@ -433,7 +435,7 @@ export default function CheckoutScreen() {
             await recordCashTender(
               tenders,
               () => hardwareService.openCashDrawer(),
-              () => addTender({ method: 'cash', amount }),
+              () => addTender({ method: 'cash', amount, currencyCode: draftCurrencyCode }),
             );
           } catch {
             Alert.alert('Cash drawer unavailable', 'Check the cash drawer before adding the cash tender again.');
@@ -457,6 +459,7 @@ export default function CheckoutScreen() {
             addTender({
               method: 'card',
               amount,
+              currencyCode: draftCurrencyCode,
               caspit_uid: result.uid,
               pan: result.pan,
               cardName: result.cardName,
@@ -480,7 +483,7 @@ export default function CheckoutScreen() {
     } finally {
       charging.current = false;
     }
-  }, [draftOrderId, cardCurrencyError, requestedAmount, remaining, selectedMethod, addTender, completingDraft, recordCashTender, tenders]);
+  }, [draftOrderId, draftCurrencyCode, addTenderCurrencyError, requestedAmount, remaining, selectedMethod, addTender, completingDraft, recordCashTender, tenders]);
 
   const handleRemoveTender = React.useCallback(
     async (tender: Tender) => {
@@ -517,13 +520,13 @@ export default function CheckoutScreen() {
 
   const handleCompleteSale = React.useCallback(() => {
     if (review.current) return requireReview();
-    if (!isSettled || charging.current || removing.current) return;
+    if (!isSettled || tenderCurrencyError || charging.current || removing.current) return;
     const tenderPayload = tenders.map(({ id: _id, ...rest }) => rest);
     completeOrder.mutate(
       { tenders: tenderPayload, shippingOptionId },
       { onSuccess: () => hardwareService.printReceipt(buildReceiptData(tenders)) },
     );
-  }, [isSettled, tenders, shippingOptionId, completeOrder, buildReceiptData]);
+  }, [isSettled, tenderCurrencyError, tenders, shippingOptionId, completeOrder, buildReceiptData]);
 
   const renderItem = React.useCallback<ListRenderItem<AdminOrderLineItem>>(
     ({ item }) => <DraftOrderItem item={item} />,
@@ -842,12 +845,13 @@ export default function CheckoutScreen() {
                     {amountInput.trim() && remaining > 0 && requestedAmount <= 0 ? (
                       <Text className="mt-1 text-error-500">Enter a positive amount with up to two decimal places.</Text>
                     ) : null}
-                    {cardCurrencyError ? <Text className="mt-1 text-error-500">{cardCurrencyError}</Text> : null}
+                    {addTenderCurrencyError ? <Text className="mt-1 text-error-500">{addTenderCurrencyError}</Text> : null}
                   </View>
                 </>
               )}
 
               {/* CTA: Add tender (while settling) → Complete sale (once settled) */}
+              {isSettled && tenderCurrencyError ? <Text className="mt-2 text-error-500">{tenderCurrencyError}</Text> : null}
               <View className="mt-4 flex-row gap-3">
                 <Button
                   variant="outline"
@@ -861,7 +865,7 @@ export default function CheckoutScreen() {
                   <Button
                     className="flex-1"
                     onPress={handleCompleteSale}
-                    disabled={!isDraftOrder || completeOrder.isPending}
+                    disabled={!isDraftOrder || completeOrder.isPending || !!tenderCurrencyError}
                     isPending={completeOrder.isPending}
                   >
                     Complete sale
@@ -870,7 +874,7 @@ export default function CheckoutScreen() {
                   <Button
                     className="flex-1"
                     onPress={handleAddTender}
-                    disabled={!isDraftOrder || completeOrder.isPending || !!cardCurrencyError || requestedAmount <= 0}
+                    disabled={!isDraftOrder || completeOrder.isPending || !!addTenderCurrencyError || requestedAmount <= 0}
                   >
                     Add {selectedMethod === 'cash' ? 'cash' : 'card'}
                   </Button>

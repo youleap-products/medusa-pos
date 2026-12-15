@@ -7,7 +7,7 @@ import {
 } from '@/utils/payment/order-completion';
 import { pendingOrderCompletionQuery } from '@/utils/payment/order-completion-query';
 import { recordPayments } from '@/utils/payment/safety';
-import { validateTenderTotal } from '@/utils/payment/tender-total';
+import { validateTenderCurrency, validateTenderTotal } from '@/utils/payment/tender-total';
 import { useMedusaSdk } from '@/contexts/auth';
 import { useSettings } from '@/contexts/settings';
 import { isFetchError, showErrorToast } from '@/utils/errors';
@@ -552,11 +552,12 @@ export const useUpdateDraftOrderCustomer = (
 };
 
 /**
- * Tender shape accepted by the backend `/admin/orders/:id/pos-payments` route.
- * Mirrors the local `Tender` type but drops the UI-only `id`.
+ * Checkout tender with the locally observed currency. The payment endpoint
+ * receives the existing tender payload after currency has been verified.
  */
 export interface CompleteDraftOrderTender {
   method: 'cash' | 'card';
+  currencyCode: string;
   /** Amount in the order's smallest currency unit (agorot/cents). */
   amount: number;
   /** Caspit Uid for card tenders — used by the backend to record the external reference. */
@@ -615,11 +616,12 @@ export const useCompleteDraftOrder = (
         async () => {
           const { draft_order } = await sdk.admin.draftOrder.retrieve(draftOrderId, {
             fields:
-              '+tax_total,+discount_total,+subtotal,+total,+items.variant.options.*,+items.variant.options.option.*,+items.variant.inventory_quantity,+customer.*,+customer.addresses.*',
+              '+currency_code,+tax_total,+discount_total,+subtotal,+total,+items.variant.options.*,+items.variant.options.option.*,+items.variant.inventory_quantity,+customer.*,+customer.addresses.*',
           });
           if (draft_order.status !== 'draft') {
             throw new OrderReconciliationRequired(draft_order.id);
           }
+          validateTenderCurrency(tenders, draft_order.currency_code);
           validateTenderTotal(tenders, draft_order.total);
 
           const stockLocation = settings.data?.stock_location;
@@ -668,25 +670,27 @@ export const useCompleteDraftOrder = (
 
           // Updating addresses and cancelling an edit can change the amount due.
           const { draft_order: confirmedDraft } = await sdk.admin.draftOrder.retrieve(draftOrderId, {
-            fields: 'id,status,total',
+            fields: 'id,status,total,currency_code',
           });
           if (confirmedDraft.status !== 'draft') {
             throw new OrderReconciliationRequired(confirmedDraft.id);
           }
+          validateTenderCurrency(tenders, confirmedDraft.currency_code);
           validateTenderTotal(tenders, confirmedDraft.total);
         },
         async () => {
-          const { order } = await sdk.admin.draftOrder.convertToOrder(draftOrderId, { fields: '+total' });
-          return order;
+          const { order } = await sdk.admin.draftOrder.convertToOrder(draftOrderId, { fields: '+total,+currency_code' });
+          return order && { id: order.id, total: order.total, currencyCode: order.currency_code };
         },
-        async ({ id: orderId, total }, acknowledgeTenderPosting) => {
+        async ({ id: orderId, total, currencyCode }, acknowledgeTenderPosting) => {
           // Conversion can change the amount after the last draft check.
+          validateTenderCurrency(tenders, currencyCode);
           validateTenderTotal(tenders, total);
           // Never substitute a generic paid flag for the provider ledger.
           await recordPayments(() =>
             sdk.client.fetch(`/admin/orders/${orderId}/pos-payments`, {
               method: 'POST',
-              body: { tenders },
+              body: { tenders: tenders.map(({ currencyCode: _currency, ...tender }) => tender) },
             }),
           );
           await acknowledgeTenderPosting();

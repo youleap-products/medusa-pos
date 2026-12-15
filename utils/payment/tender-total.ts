@@ -13,6 +13,23 @@ export function parseTenderAmount(input: string): number {
   return Number.isSafeInteger(minorUnits) && minorUnits > 0 ? minorUnits : 0;
 }
 
+export function getTenderCurrencyError(
+  tenders: readonly { currencyCode: string }[],
+  orderCurrencyCode: string | undefined,
+): string | undefined {
+  const expected = orderCurrencyCode?.trim().toLowerCase();
+  if (!expected || !/^[a-z]{3}$/.test(expected)) return 'Reload the cart to verify its currency before taking payment.';
+  if (tenders.some(tender => tender.currencyCode.trim().toLowerCase() !== expected)) {
+    return 'The order currency differs from an existing tender. Reconcile the payment before continuing.';
+  }
+  return undefined;
+}
+
+export function validateTenderCurrency(tenders: readonly { currencyCode: string }[], orderCurrencyCode: string | undefined): void {
+  const error = getTenderCurrencyError(tenders, orderCurrencyCode);
+  if (error) throw new Error(error);
+}
+
 /** Check the applied tender amounts before converting the Medusa draft. */
 export function validateTenderTotal(tenders: readonly TenderForValidation[], draftTotal: number | undefined) {
   const total = typeof draftTotal === 'number' && draftTotal >= 0 ? Math.round(draftTotal * 100) : NaN;
