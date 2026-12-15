@@ -112,6 +112,12 @@ describe('stock variant selection', () => {
     });
   });
 
+  it('rejects a shared variant ID even when only one set of options matches', () => {
+    expect(resolveStockVariant(options, [green, { ...blue, id: green.id }], selection)).toEqual({
+      status: 'unconfirmed',
+    });
+  });
+
   it('does not confirm stock when no variant matches a complete selection', () => {
     expect(resolveStockVariant(options, [blue], selection)).toEqual({ status: 'unconfirmed' });
   });

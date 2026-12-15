@@ -53,7 +53,10 @@ export function resolveStockVariant(
       ),
     ),
   );
-  return match && !secondMatch && (match.options?.length ?? 0) === options.length
+  return match &&
+    !secondMatch &&
+    (match.options?.length ?? 0) === options.length &&
+    !variants.some((variant) => variant !== match && variant.id === match.id)
     ? { status: 'matched', variantId: match.id }
     : { status: 'unconfirmed' };
 }
