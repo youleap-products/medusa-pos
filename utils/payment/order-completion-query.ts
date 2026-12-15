@@ -1,4 +1,4 @@
-import { queryOptions } from '@tanstack/react-query';
+import { defaultShouldDehydrateQuery, queryOptions, type Query } from '@tanstack/react-query';
 import { draftOrderStorage, orderCompletionStorage } from '../storage';
 
 export const pendingOrderCompletionQuery = (draftOrderId: string) =>
@@ -53,9 +53,11 @@ const paymentStatusLabels = new Map([
 
 export const reconciliationOrderStatusQuery = (
   orderId: string | undefined,
+  storeUrl: string,
+  operatorId: string,
   readOrder: (id: string) => Promise<{ order?: { id?: string; status?: string; payment_status?: string } }>,
 ) => queryOptions({
-  queryKey: ['orders', 'pos-reconciliation', orderId],
+  queryKey: ['orders', 'pos-reconciliation', storeUrl, operatorId, orderId],
   queryFn: async () => {
     if (!orderId) return null;
     const { order } = await readOrder(orderId);
@@ -69,3 +71,9 @@ export const reconciliationOrderStatusQuery = (
   retry: false,
   gcTime: 0,
 });
+
+export function shouldDehydrateCheckoutQuery(query: Query): boolean {
+  const [resource, purpose] = query.queryKey;
+  if (resource === 'orders' && purpose === 'pos-reconciliation') return false;
+  return defaultShouldDehydrateQuery(query);
+}

@@ -1,4 +1,4 @@
-import { onlineManager, QueryClient } from '@tanstack/react-query';
+import { dehydrate, onlineManager, QueryClient } from '@tanstack/react-query';
 import { draftOrderStorage, orderCompletionStorage } from '../../storage';
 import { KEYS } from '../../storage/keys';
 import { kv } from '../../storage/kv';
@@ -6,6 +6,7 @@ import {
   currentCheckoutRecoveryQuery,
   pendingOrderCompletionQuery,
   reconciliationOrderStatusQuery,
+  shouldDehydrateCheckoutQuery,
 } from '../order-completion-query';
 
 jest.mock('../../storage/kv', () => ({
@@ -15,6 +16,8 @@ jest.mock('../../storage/kv', () => ({
 const get = jest.mocked(kv.get);
 const set = jest.mocked(kv.set);
 const remove = jest.mocked(kv.delete);
+const store = 'https://store.example';
+const operator = 'operator-one';
 
 beforeEach(() => {
   const values = new Map<string, string>();
@@ -178,7 +181,7 @@ test('reads order and payment statuses separately without releasing reconciliati
   await recovery.recordOrderId('order_recovery');
 
   try {
-    await expect(client.fetchQuery(reconciliationOrderStatusQuery('order_recovery', readOrder))).resolves.toEqual({
+    await expect(client.fetchQuery(reconciliationOrderStatusQuery('order_recovery', store, operator, readOrder))).resolves.toEqual({
       orderStatus: 'Completed',
       paymentStatus: 'Partially captured',
     });
@@ -199,7 +202,7 @@ test.each([
   const readOrder = jest.fn().mockResolvedValue(response);
 
   try {
-    await expect(client.fetchQuery(reconciliationOrderStatusQuery('order_recovery', readOrder))).resolves.toBeNull();
+    await expect(client.fetchQuery(reconciliationOrderStatusQuery('order_recovery', store, operator, readOrder))).resolves.toBeNull();
   } finally {
     client.clear();
   }
@@ -210,7 +213,7 @@ test.each([undefined, 'unrecognized'])('does not infer payment status from a com
   const readOrder = jest.fn().mockResolvedValue({ order: { id: 'order_recovery', status: 'completed', payment_status } });
 
   try {
-    await expect(client.fetchQuery(reconciliationOrderStatusQuery('order_recovery', readOrder))).resolves.toEqual({
+    await expect(client.fetchQuery(reconciliationOrderStatusQuery('order_recovery', store, operator, readOrder))).resolves.toEqual({
       orderStatus: 'Completed',
       paymentStatus: undefined,
     });
@@ -224,7 +227,7 @@ test('shows the known payment status independently of an absent order status', a
   const readOrder = jest.fn().mockResolvedValue({ order: { id: 'order_recovery', payment_status: 'awaiting' } });
 
   try {
-    await expect(client.fetchQuery(reconciliationOrderStatusQuery('order_recovery', readOrder))).resolves.toEqual({
+    await expect(client.fetchQuery(reconciliationOrderStatusQuery('order_recovery', store, operator, readOrder))).resolves.toEqual({
       orderStatus: undefined,
       paymentStatus: 'Awaiting payment',
     });
@@ -236,12 +239,50 @@ test('shows the known payment status independently of an absent order status', a
 test('does not fetch an order when only the draft reference is known', async () => {
   const client = new QueryClient();
   const readOrder = jest.fn();
-  const options = reconciliationOrderStatusQuery(undefined, readOrder);
+  const options = reconciliationOrderStatusQuery(undefined, store, operator, readOrder);
 
   try {
     expect(options.enabled).toBe(false);
     await expect(client.fetchQuery(options)).resolves.toBeNull();
     expect(readOrder).not.toHaveBeenCalled();
+  } finally {
+    client.clear();
+  }
+});
+
+test('isolates reconciliation reads for the same order ID by store and signed-in operator', async () => {
+  const client = new QueryClient();
+  const orderId = 'order_shared_id';
+  const readFirst = jest.fn().mockResolvedValue({ order: { id: orderId, payment_status: 'captured' } });
+  const readSecond = jest.fn().mockRejectedValue(new Error('Access denied'));
+  const first = reconciliationOrderStatusQuery(orderId, store, operator, readFirst);
+  const otherOperator = reconciliationOrderStatusQuery(orderId, store, 'operator-two', readSecond);
+  const otherStore = reconciliationOrderStatusQuery(orderId, 'https://other-store.example', operator, readSecond);
+
+  try {
+    await expect(client.fetchQuery(first)).resolves.toMatchObject({ paymentStatus: 'Captured' });
+    await expect(client.fetchQuery(otherOperator)).rejects.toThrow('Access denied');
+    await expect(client.fetchQuery(otherStore)).rejects.toThrow('Access denied');
+    expect(client.getQueryData(otherOperator.queryKey)).toBeUndefined();
+    expect(client.getQueryData(otherStore.queryKey)).toBeUndefined();
+  } finally {
+    client.clear();
+  }
+});
+
+test('persists ordinary query data without storing reconciliation results on disk', () => {
+  const client = new QueryClient();
+  const orderId = 'order_shared_id';
+  const recovery = reconciliationOrderStatusQuery(orderId, store, operator, jest.fn());
+  const legacyRecoveryKey = ['orders', 'pos-reconciliation', orderId];
+  const settingsKey = ['settings'];
+  client.setQueryData(recovery.queryKey, { orderStatus: undefined, paymentStatus: 'Captured' });
+  client.setQueryData(legacyRecoveryKey, { paymentStatus: 'Captured' });
+  client.setQueryData(settingsKey, { colorScheme: 'dark' });
+
+  try {
+    const snapshot = dehydrate(client, { shouldDehydrateQuery: shouldDehydrateCheckoutQuery });
+    expect(snapshot.queries.map(query => query.queryKey)).toEqual([settingsKey]);
   } finally {
     client.clear();
   }

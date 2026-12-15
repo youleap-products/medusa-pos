@@ -1,4 +1,4 @@
-import { useMedusaSdk } from '@/contexts/auth';
+import { useAuthenticated, useMedusaSdk } from '@/contexts/auth';
 import { useSettings } from '@/contexts/settings';
 import { showErrorToast } from '@/utils/errors';
 import { reconciliationOrderStatusQuery } from '@/utils/payment/order-completion-query';
@@ -20,7 +20,8 @@ const PER_PAGE = 20;
 
 export const useReconciliationOrderStatus = (orderId?: string) => {
   const sdk = useMedusaSdk();
-  return useQuery(reconciliationOrderStatusQuery(orderId, id =>
+  const { medusaUrl, user } = useAuthenticated();
+  return useQuery(reconciliationOrderStatusQuery(orderId, medusaUrl, user.id, id =>
     sdk.admin.order.retrieve(id, { fields: 'id,status,payment_status' }),
   ));
 };
