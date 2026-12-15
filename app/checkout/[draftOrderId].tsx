@@ -1,6 +1,7 @@
-import { confirmRemoval, needsReview } from '@/utils/payment/safety';
+import { confirmRemoval, createCashTenderRecorder, finishCheckoutReceiptPrint } from '@/utils/payment/safety';
 import { Alert } from 'react-native';
 import { useCustomers } from '@/api/hooks/customers';
+import { useReconciliationOrderStatus } from '@/api/hooks/orders';
 import {
   DRAFT_ORDER_DEFAULT_CUSTOMER_EMAIL,
   useAddPromotion,
@@ -8,6 +9,8 @@ import {
   useCurrentDraftOrder,
   useDraftOrderOrOrder,
   useDraftOrderPromotions,
+  useIsCompletingDraftOrder,
+  usePendingOrderCompletion,
   useRemovePromotion,
   useUpdateDraftOrderCustomer,
 } from '@/api/hooks/draft-orders';
@@ -28,7 +31,19 @@ import { Dialog } from '@/components/ui/Dialog';
 import { Layout } from '@/components/ui/Layout';
 import { Text } from '@/components/ui/Text';
 import { useSettings } from '@/contexts/settings';
+import { useMedusaSdk } from '@/contexts/auth';
+import {
+  applyTenderChange,
+  chargeDraftCard,
+  createCheckoutSubmitter,
+  getOrderCompletionPresentation,
+  OrderReconciliationRequired,
+  voidDraftCard,
+} from '@/utils/payment/order-completion';
 import { paymentService } from '@/utils/payment/PaymentService';
+import { getCaspitChargeCurrencyError } from '@/utils/payment/providers/caspit/caspit-xml';
+import { checkTenderDraft, getTenderCurrencyError, parseTenderAmount } from '@/utils/payment/tender-total';
+import { orderCompletionStorage } from '@/utils/storage';
 import { shortenXfield } from '@/utils/payment/xfield';
 import { hardwareService } from '@/utils/hardware/HardwareService';
 import { formatDate } from '@/utils/date';
@@ -36,12 +51,12 @@ import { useTenders, type Tender, type TenderMethod } from '@/hooks/useTenders';
 import { useShippingOptions } from '@/api/hooks/shipping-options';
 import { AdminDraftOrder, AdminOrderLineItem, AdminPromotion } from '@medusajs/types';
 import { FlashList, ListRenderItem } from '@shopify/flash-list';
-import { router, useLocalSearchParams, usePathname } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams, usePathname } from 'expo-router';
 import React from 'react';
 import { ActivityIndicator, Image, Pressable, TextInput, TouchableOpacity, View } from 'react-native';
 import * as z from 'zod/v4';
 
-type AddTenderState = 'idle' | 'charging' | 'failed';
+type AddTenderState = 'idle' | 'verifying' | 'opening-drawer' | 'charging' | 'failed';
 
 interface PaymentError {
   code?: string;
@@ -302,9 +317,14 @@ export default function CheckoutScreen() {
   const pathName = usePathname();
   const { draftOrderId } = useLocalSearchParams<{ draftOrderId: string }>();
   const settings = useSettings();
+  const sdk = useMedusaSdk();
   const draftOrder = useDraftOrderOrOrder(draftOrderId);
   const currentDraftOrder = useCurrentDraftOrder();
   const completeOrder = useCompleteDraftOrder(draftOrderId);
+  const checkoutSubmitter = React.useMemo(() => createCheckoutSubmitter(), [draftOrderId]);
+  const completingDraft = useIsCompletingDraftOrder(draftOrderId);
+  const pendingCompletion = usePendingOrderCompletion(draftOrderId);
+  const refreshPendingCompletion = pendingCompletion.refetch;
 
   const addPromotion = useAddPromotion();
   const removePromotion = useRemovePromotion();
@@ -332,6 +352,7 @@ export default function CheckoutScreen() {
   const [addState, setAddState] = React.useState<AddTenderState>('idle');
   const [addError, setAddError] = React.useState<PaymentError>({});
   const [chargingAmount, setChargingAmount] = React.useState<number>(0);
+  const [receiptPrintState, setReceiptPrintState] = React.useState<'idle' | 'printing' | 'failed'>('idle');
 
   // Shipping option picker — optional. POS sales default to in-store pickup
   // (no shipping_option_id), so we don't auto-pick. The cashier opens the
@@ -346,8 +367,13 @@ export default function CheckoutScreen() {
     [shippingOptions.data, shippingOptionId],
   );
 
+  const draftCurrencyCode = draftOrder.data?.currency_code?.trim();
+  const displayDraftCurrencyCode = /^[a-z]{3}$/i.test(draftCurrencyCode ?? '') ? draftCurrencyCode : undefined;
   const currencyCode =
-    draftOrder.data?.region?.currency_code || settings.data?.region?.currency_code;
+    displayDraftCurrencyCode || draftOrder.data?.region?.currency_code || settings.data?.region?.currency_code;
+  const tenderCurrencyError = getTenderCurrencyError(tenders, draftCurrencyCode);
+  const cardCurrencyError = selectedMethod === 'card' ? getCaspitChargeCurrencyError(draftCurrencyCode) : undefined;
+  const addTenderCurrencyError = tenderCurrencyError ?? cardCurrencyError;
 
   /** Format an agorot/cents integer as a localized currency string. */
   const fmt = React.useCallback(
@@ -392,107 +418,163 @@ export default function CheckoutScreen() {
     [draftOrder.data, currencyCode, orderTotalAgorot],
   );
 
-  /** Parses the amount input as agorot. Returns 0 for invalid input. */
-  const parseAmountInput = React.useCallback((): number => {
-    const parsed = parseFloat(amountInput);
-    if (!Number.isFinite(parsed) || parsed <= 0) return 0;
-    return Math.round(parsed * 100);
-  }, [amountInput]);
+  const requestedAmount = parseTenderAmount(amountInput);
 
   const charging = React.useRef(false);
   const review = React.useRef(false);
   const removing = React.useRef(false);
+  const checkoutFocus = React.useRef<symbol | undefined>(undefined);
+  useFocusEffect(React.useCallback(() => {
+    checkoutFocus.current = Symbol(draftOrderId);
+    return () => { checkoutFocus.current = undefined; };
+  }, [draftOrderId]));
+  const recordCashTender = React.useMemo(() => createCashTenderRecorder<readonly Tender[]>(), [draftOrderId]);
   const requireReview = () => {
     review.current = true;
     Alert.alert('Payment status unknown', 'Check the terminal and reconcile before any further payment. Do not retry.');
   };
 
   const handleAddTender = React.useCallback(async () => {
-    if (!draftOrderId) return;
+    const focus = checkoutFocus.current;
+    if (!draftOrderId || !focus) return;
     if (review.current) return requireReview();
-    if (charging.current || removing.current || remaining <= 0) return;
-    const requested = parseAmountInput();
-    if (requested <= 0) {
-      setAddError({ message: 'Enter an amount greater than zero' });
-      setAddState('failed');
-      return;
-    }
+    if (checkoutSubmitter.blocksTenderChanges() || completingDraft || charging.current || removing.current || remaining <= 0) return;
+    if (!draftCurrencyCode || addTenderCurrencyError || requestedAmount <= 0) return;
     // Clamp to remaining so a single tender never overpays the order. Cash
     // overpayment is a cashier-side concern (count back change manually) — we
     // record only what was applied to the sale.
-    const amount = Math.min(requested, remaining);
-
-    if (selectedMethod === 'cash') {
-      await hardwareService.openCashDrawer();
-      addTender({ method: 'cash', amount });
-      return;
-    }
+    const amount = Math.min(requestedAmount, remaining);
 
     charging.current = true;
-    setChargingAmount(amount);
-    setAddState('charging');
-    setAddError({});
-
+    setAddState('verifying');
     try {
-      const result = await paymentService.charge({
-        amount,
-        orderId: shortenXfield(draftOrderId),
+      const recoveryMarker = orderCompletionStorage(draftOrderId);
+      await applyTenderChange(draftOrderId, recoveryMarker, tenders, async (commit) => {
+        const check = await checkTenderDraft(
+          { id: draftOrderId, totalMinorUnits: orderTotalAgorot, currencyCode: draftCurrencyCode },
+          async () => {
+            const response = await sdk.admin.draftOrder.retrieve(draftOrderId, {
+              fields: 'id,status,total,currency_code',
+            }).catch(() => { throw new Error('Could not verify the current cart. Check your connection and refresh the cart.'); });
+            return response?.draft_order;
+          },
+          () => checkoutFocus.current === focus,
+        );
+        if (check === 'abandoned' || checkoutFocus.current !== focus) return;
+        if (check === 'changed') {
+          void draftOrder.refetch();
+          Alert.alert('Cart changed', 'Review the updated cart and payment amount before continuing.');
+          return;
+        }
+
+        if (selectedMethod === 'cash') {
+          setAddState('opening-drawer');
+          try {
+            await recordCashTender(
+              tenders,
+              () => hardwareService.openCashDrawer(),
+              () => commit(() => addTender({ method: 'cash', amount, currencyCode: draftCurrencyCode })),
+            );
+          } catch {
+            Alert.alert('Cash drawer unavailable', 'Check the cash drawer before adding the cash tender again.');
+          }
+          return;
+        }
+
+        setChargingAmount(amount);
+        setAddState('charging');
+        setAddError({});
+        const result = await chargeDraftCard(
+          recoveryMarker,
+          () => checkoutFocus.current === focus
+            ? paymentService.charge({ amount, orderId: shortenXfield(draftOrderId) })
+            : Promise.resolve(null),
+          (approved) => {
+            if (checkoutFocus.current !== focus) throw new OrderReconciliationRequired();
+            commit(() => addTender({
+              method: 'card',
+              amount,
+              currencyCode: draftCurrencyCode,
+              caspit_uid: approved.uid,
+              pan: approved.pan,
+              cardName: approved.cardName,
+            }));
+          },
+        );
+        if (!result || result.success) {
+          setAddState('idle');
+        } else {
+          setAddError({
+            code: result.errorCode,
+            message: result.errorMessage,
+            category: result.errorCategory,
+          });
+          setAddState('failed');
+        }
       });
-      if (needsReview(result)) {
-        setAddState('idle');
-        return requireReview();
-      }
-      if (result.success) {
-        addTender({
-          method: 'card',
-          amount,
-          caspit_uid: result.uid,
-          pan: result.pan,
-          cardName: result.cardName,
-        });
-        setAddState('idle');
-      } else {
-        setAddError({
-          code: result.errorCode,
-          message: result.errorMessage,
-          category: result.errorCategory,
-        });
-        setAddState('failed');
-      }
-    } catch {
+    } catch (error) {
+      void refreshPendingCompletion();
       setAddState('idle');
-      requireReview();
+      if (checkoutFocus.current === focus) {
+        if (error instanceof OrderReconciliationRequired) requireReview();
+        else Alert.alert('Payment unavailable', error instanceof Error ? error.message : 'Check the cart before taking payment.');
+      }
     } finally {
+      setAddState(state => state === 'verifying' || state === 'opening-drawer' ? 'idle' : state);
       charging.current = false;
     }
-  }, [draftOrderId, parseAmountInput, remaining, selectedMethod, addTender]);
+  }, [draftOrderId, draftOrder.refetch, sdk, orderTotalAgorot, draftCurrencyCode, addTenderCurrencyError, requestedAmount, remaining, selectedMethod, addTender, completingDraft, checkoutSubmitter, recordCashTender, tenders, refreshPendingCompletion]);
 
   const handleRemoveTender = React.useCallback(
     async (tender: Tender) => {
+      const focus = checkoutFocus.current;
+      if (!draftOrderId || !focus) return;
       if (review.current) return requireReview();
-      if (charging.current || removing.current || completeOrder.isPending) return;
+      if (checkoutSubmitter.blocksTenderChanges() || charging.current || removing.current || completingDraft) return;
       removing.current = true;
       try {
-        if (tender.method === 'card') {
-          await confirmRemoval(tender.caspit_uid, (originalUid) =>
-            paymentService.void({
-              originalUid,
-              xfield: shortenXfield(`${draftOrderId}-v-${tender.id}`),
-              amount: tender.amount,
-              creditTerms: '1',
-              tranType: '1',
-            }),
+        const recoveryMarker = orderCompletionStorage(draftOrderId);
+        await applyTenderChange(draftOrderId, recoveryMarker, tenders, async (commit) => {
+          if (checkoutFocus.current !== focus) return;
+          if (tender.method === 'cash') {
+            commit(() => removeTender(tender.id));
+            return;
+          }
+
+          await voidDraftCard(
+            recoveryMarker,
+            async () => {
+              if (checkoutFocus.current !== focus) throw new OrderReconciliationRequired();
+              await confirmRemoval(tender.caspit_uid, (originalUid) =>
+                paymentService.void({
+                  originalUid,
+                  xfield: shortenXfield(`${draftOrderId}-v-${tender.id}`),
+                  amount: tender.amount,
+                  creditTerms: '1',
+                  tranType: '1',
+                }),
+              );
+            },
+            () => {
+              if (checkoutFocus.current !== focus) throw new OrderReconciliationRequired();
+              commit(() => removeTender(tender.id));
+            },
           );
+        });
+      } catch (error) {
+        void refreshPendingCompletion();
+        if (checkoutFocus.current !== focus) return;
+        if (error instanceof OrderReconciliationRequired) {
+          review.current = true;
+          Alert.alert('Void not confirmed', 'Check the order and terminal before taking another payment.');
+        } else {
+          Alert.alert('Payment removal unavailable', error instanceof Error ? error.message : 'Check the cart and try again.');
         }
-        removeTender(tender.id);
-      } catch {
-        review.current = true;
-        Alert.alert('Void not confirmed', 'Payment retained. Check the terminal before proceeding.');
       } finally {
         removing.current = false;
       }
     },
-    [draftOrderId, removeTender, completeOrder.isPending],
+    [draftOrderId, tenders, removeTender, checkoutSubmitter, completingDraft, refreshPendingCompletion],
   );
 
   const dismissAddFailure = React.useCallback(() => {
@@ -500,15 +582,21 @@ export default function CheckoutScreen() {
     setAddError({});
   }, []);
 
-  const handleCompleteSale = React.useCallback(() => {
+  const handleCompleteSale = React.useCallback(async () => {
     if (review.current) return requireReview();
-    if (!isSettled || charging.current || removing.current) return;
+    const focus = checkoutFocus.current;
+    if (!focus || !isSettled || tenderCurrencyError || charging.current || removing.current) return;
     const tenderPayload = tenders.map(({ id: _id, ...rest }) => rest);
-    completeOrder.mutate(
-      { tenders: tenderPayload, shippingOptionId },
-      { onSuccess: () => hardwareService.printReceipt(buildReceiptData(tenders)) },
+    const confirmed = await checkoutSubmitter.submit(
+      () => completeOrder.mutateAsync({ tenders: tenderPayload, shippingOptionId }),
+      tenders,
     );
-  }, [isSettled, tenders, shippingOptionId, completeOrder, buildReceiptData]);
+    if (!confirmed || checkoutFocus.current !== focus) return;
+
+    setReceiptPrintState('printing');
+    await finishCheckoutReceiptPrint(() => hardwareService.printReceipt(buildReceiptData(tenders)))
+      .then(setReceiptPrintState);
+  }, [isSettled, tenderCurrencyError, tenders, shippingOptionId, checkoutSubmitter, completeOrder, buildReceiptData]);
 
   const renderItem = React.useCallback<ListRenderItem<AdminOrderLineItem>>(
     ({ item }) => <DraftOrderItem item={item} />,
@@ -516,6 +604,74 @@ export default function CheckoutScreen() {
   );
 
   const isDraftOrder = draftOrder.data?.status === 'draft';
+  const recovery = draftOrderId && (completingDraft || pendingCompletion.isPending || pendingCompletion.isFetching)
+    ? 'checking'
+    : pendingCompletion.data || pendingCompletion.isError
+      ? 'blocked'
+      : 'clear';
+  const completionPresentation = getOrderCompletionPresentation(
+    draftOrder.data && isDraftOrder,
+    completeOrder.status,
+    completeOrder.error,
+    recovery,
+  );
+  const reportedOrderId = completeOrder.error instanceof OrderReconciliationRequired
+    ? completeOrder.error.orderId
+    : undefined;
+  const reconciliationOrderId = reportedOrderId ?? pendingCompletion.data?.orderId ??
+    (isDraftOrder ? undefined : draftOrder.data?.id);
+  const serverOrderStatus = useReconciliationOrderStatus(
+    completionPresentation === 'reconcile' ? reconciliationOrderId : undefined,
+  );
+  const tendersPosted = pendingCompletion.data?.tendersPosted ||
+    (completeOrder.error instanceof OrderReconciliationRequired && completeOrder.error.tendersPosted);
+  const reconciliationMessage = tendersPosted
+    ? 'Payment recording was acknowledged, but order completion is unconfirmed. Check the order before taking another payment.'
+    : 'Checkout has no confirmed payment outcome. Check the order and terminal before taking another payment.';
+
+  if (completionPresentation === 'checking') return <CheckoutSkeleton />;
+
+  if (completionPresentation === 'reconcile') {
+    return (
+      <Layout>
+        <Text className="text-4xl">Check payment status</Text>
+        <View className="flex-1 items-center justify-center gap-4">
+          <InfoBanner colorScheme="error">
+            {reconciliationMessage}
+          </InfoBanner>
+          {reconciliationOrderId ? (
+            <View className="items-center gap-2">
+              <Text selectable>Order ID: {reconciliationOrderId}</Text>
+              {serverOrderStatus.isPaused ? (
+                <Text>Connect to check the order and payment status.</Text>
+              ) : serverOrderStatus.isFetching ? (
+                <Text>Checking order and payment status…</Text>
+              ) : serverOrderStatus.isFetchedAfterMount && !serverOrderStatus.isError && serverOrderStatus.data ? (
+                <>
+                  <Text>Order status in Medusa: {serverOrderStatus.data.orderStatus ?? 'Unavailable'}</Text>
+                  <Text>Payment status in Medusa: {serverOrderStatus.data.paymentStatus ?? 'Unavailable'}</Text>
+                </>
+              ) : (
+                <Text>Order and payment status unavailable.</Text>
+              )}
+              <Button
+                variant="outline"
+                disabled={serverOrderStatus.isFetching || serverOrderStatus.isPaused}
+                onPress={() => { serverOrderStatus.refetch(); }}
+              >
+                Refresh Medusa status
+              </Button>
+            </View>
+          ) : draftOrderId ? (
+            <Text selectable>Draft ID: {draftOrderId}</Text>
+          ) : null}
+          <Button variant="outline" onPress={() => router.replace('/orders')}>
+            View orders
+          </Button>
+        </View>
+      </Layout>
+    );
+  }
 
   if (draftOrder.isLoading || settings.isLoading) return <CheckoutSkeleton />;
 
@@ -586,7 +742,14 @@ export default function CheckoutScreen() {
 
         {/* ── Right panel: invoice + payment ── */}
         <View className="w-[42%] rounded-2xl bg-white overflow-hidden">
-          {addState === 'charging' ? (
+          {addState === 'verifying' || addState === 'opening-drawer' ? (
+            <View className="flex-1 items-center justify-center gap-4 px-6">
+              <ActivityIndicator size="large" />
+              <Text className="text-lg font-semibold" accessibilityLiveRegion="polite">
+                {addState === 'verifying' ? 'Checking the cart…' : 'Waiting for the cash drawer…'}
+              </Text>
+            </View>
+          ) : addState === 'charging' ? (
             <ChargingOverlay amount={fmt(chargingAmount)} onCancel={() => Alert.alert('Waiting for terminal confirmation')} />
           ) : addState === 'failed' ? (
             <FailedOverlay
@@ -756,11 +919,16 @@ export default function CheckoutScreen() {
                       placeholder="0.00"
                       className="rounded-xl border border-gray-200 px-4 py-3 text-base"
                     />
+                    {amountInput.trim() && remaining > 0 && requestedAmount <= 0 ? (
+                      <Text className="mt-1 text-error-500">Enter a positive amount with up to two decimal places.</Text>
+                    ) : null}
+                    {addTenderCurrencyError ? <Text className="mt-1 text-error-500">{addTenderCurrencyError}</Text> : null}
                   </View>
                 </>
               )}
 
               {/* CTA: Add tender (while settling) → Complete sale (once settled) */}
+              {isSettled && tenderCurrencyError ? <Text className="mt-2 text-error-500">{tenderCurrencyError}</Text> : null}
               <View className="mt-4 flex-row gap-3">
                 <Button
                   variant="outline"
@@ -774,7 +942,7 @@ export default function CheckoutScreen() {
                   <Button
                     className="flex-1"
                     onPress={handleCompleteSale}
-                    disabled={!isDraftOrder || completeOrder.isPending}
+                    disabled={!isDraftOrder || completeOrder.isPending || !!tenderCurrencyError}
                     isPending={completeOrder.isPending}
                   >
                     Complete sale
@@ -783,7 +951,7 @@ export default function CheckoutScreen() {
                   <Button
                     className="flex-1"
                     onPress={handleAddTender}
-                    disabled={!isDraftOrder || completeOrder.isPending || parseAmountInput() <= 0}
+                    disabled={!isDraftOrder || completeOrder.isPending || !!addTenderCurrencyError || requestedAmount <= 0}
                   >
                     Add {selectedMethod === 'cash' ? 'cash' : 'card'}
                   </Button>
@@ -849,9 +1017,8 @@ export default function CheckoutScreen() {
         </View>
       </Dialog>
 
-      {/* Order confirmed dialog (existing logic) */}
       <Dialog
-        visible={!isDraftOrder && pathName === `/checkout/${draftOrderId}`}
+        visible={completionPresentation === 'confirmed' && pathName === `/checkout/${draftOrderId}`}
         showCloseButton={false}
         dismissOnOverlayPress={false}
         onRequestClose={(event) => event.preventDefault()}
@@ -863,22 +1030,32 @@ export default function CheckoutScreen() {
         <InfoBanner colorScheme="success" className="mb-4">
           The order has been placed successfully. You can track the order status on Orders screen.
         </InfoBanner>
-        <Button
-          className="mb-2"
-          onPress={() => {
-            router.replace('/orders');
-            router.push({
-              pathname: '/orders/[orderId]',
-              params: {
-                orderId: draftOrderId,
-                orderNumber: draftOrder.data.display_id,
-                orderDate: formatDate(draftOrder.data.created_at),
-              },
-            });
-          }}
-        >
-          View Order
-        </Button>
+        {receiptPrintState === 'printing' ? (
+          <Text className="mb-4" accessibilityLiveRegion="polite">Waiting for the receipt printer…</Text>
+        ) : null}
+        {receiptPrintState === 'failed' ? (
+          <InfoBanner colorScheme="error" className="mb-4">
+            Receipt printing could not be confirmed. Check the printer and use Orders to find the completed sale. Do not take payment again.
+          </InfoBanner>
+        ) : null}
+        {!isDraftOrder && (
+          <Button
+            className="mb-2"
+            onPress={() => {
+              router.replace('/orders');
+              router.push({
+                pathname: '/orders/[orderId]',
+                params: {
+                  orderId: draftOrder.data.id,
+                  orderNumber: draftOrder.data.display_id,
+                  orderDate: formatDate(draftOrder.data.created_at),
+                },
+              });
+            }}
+          >
+            View Order
+          </Button>
+        )}
         <Button variant="outline" onPress={() => router.replace('/products')}>
           Back to shop
         </Button>

@@ -1,7 +1,14 @@
 import type { ChargeParams, RefundParams, VoidParams } from '../../types';
 
-const CURRENCY_NIS = '376';
+const caspitCurrency = { orderCode: 'ils', terminalCode: '376' };
 const TIMEOUT = '90';
+
+export function getCaspitChargeCurrencyError(orderCode: string | undefined): string | undefined {
+  const normalized = orderCode?.trim().toLowerCase();
+  if (!normalized) return 'Reload the cart to verify its currency before taking card payment.';
+  if (normalized !== caspitCurrency.orderCode) return 'This card terminal supports ILS only.';
+  return undefined;
+}
 
 /**
  * Runtime config the builders need on every call.
@@ -80,7 +87,7 @@ export function buildChargeXml(params: ChargeParams, config: CaspitWireConfig): 
     tag('CreditTerms', '1'),
     tag('TranType', '1'),
     tag('Amount', String(params.amount)),
-    tag('Currency', CURRENCY_NIS),
+    tag('Currency', caspitCurrency.terminalCode),
     tag('PanEntryMode', 'PinPad'),
     tag('Xfield', validateXfield(params.orderId)),
   ]);
@@ -97,7 +104,7 @@ export function buildRefundXml(params: RefundParams, config: CaspitWireConfig): 
     tag('CreditTerms', '1'),
     tag('TranType', '53'),
     tag('Amount', String(params.amount)),
-    tag('Currency', CURRENCY_NIS),
+    tag('Currency', caspitCurrency.terminalCode),
     tag('PanEntryMode', 'PinPad'),
     tag('Xfield', validateXfield(params.xfield)),
   ]);
@@ -114,7 +121,7 @@ export function buildVoidXml(params: VoidParams, config: CaspitWireConfig): stri
     tag('CreditTerms', params.creditTerms),
     tag('TranType', params.tranType),
     tag('Amount', String(params.amount)),
-    tag('Currency', CURRENCY_NIS),
+    tag('Currency', caspitCurrency.terminalCode),
     tag('OriginalUid', params.originalUid),
     tag('Xfield', validateXfield(params.xfield)),
   ]);

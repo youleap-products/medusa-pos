@@ -1,6 +1,7 @@
-import { useMedusaSdk } from '@/contexts/auth';
+import { useAuthenticated, useMedusaSdk } from '@/contexts/auth';
 import { useSettings } from '@/contexts/settings';
 import { showErrorToast } from '@/utils/errors';
+import { reconciliationOrderStatusQuery } from '@/utils/payment/order-completion-query';
 import { paymentService } from '@/utils/payment/PaymentService';
 import { shortenXfield } from '@/utils/payment/xfield';
 import { AdminOrder, AdminOrderFilters, AdminOrderListResponse } from '@medusajs/types';
@@ -16,6 +17,14 @@ import {
 } from '@tanstack/react-query';
 
 const PER_PAGE = 20;
+
+export const useReconciliationOrderStatus = (orderId?: string) => {
+  const sdk = useMedusaSdk();
+  const { medusaUrl, user } = useAuthenticated();
+  return useQuery(reconciliationOrderStatusQuery(orderId, medusaUrl, user.id, id =>
+    sdk.admin.order.retrieve(id, { fields: 'id,status,payment_status' }),
+  ));
+};
 
 export const useOrders = (
   query?: Omit<AdminOrderFilters, 'limit' | 'offset'>,
