@@ -187,8 +187,8 @@ export function createCheckoutSubmitter() {
 
   return {
     blocksTenderChanges: () => pending || confirmed,
-    async submit(complete: () => Promise<void>): Promise<boolean> {
-      if (pending || confirmed) return false;
+    async submit(complete: () => Promise<void>, snapshot: readonly unknown[]): Promise<boolean> {
+      if (pending || confirmed || replacedLists.has(snapshot)) return false;
       pending = true;
       try {
         await complete();

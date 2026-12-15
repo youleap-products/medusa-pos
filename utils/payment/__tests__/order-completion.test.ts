@@ -204,13 +204,13 @@ test('a second tap keeps the first checkout submission and its confirmation', as
   const pending = new Promise<void>(resolve => { finish = resolve; });
   const complete = jest.fn(() => pending);
 
-  const first = submitter.submit(complete);
+  const first = submitter.submit(complete, []);
   expect(submitter.blocksTenderChanges()).toBe(true);
-  await expect(submitter.submit(complete)).resolves.toBe(false);
+  await expect(submitter.submit(complete, [])).resolves.toBe(false);
   expect(complete).toHaveBeenCalledTimes(1);
   finish();
   await expect(first).resolves.toBe(true);
-  await expect(submitter.submit(complete)).resolves.toBe(false);
+  await expect(submitter.submit(complete, [])).resolves.toBe(false);
   expect(submitter.blocksTenderChanges()).toBe(true);
   expect(complete).toHaveBeenCalledTimes(1);
 });
@@ -219,9 +219,9 @@ test('a failed checkout submission leaves the completion guard available for a l
   const submitter = createCheckoutSubmitter();
   const complete = jest.fn().mockRejectedValueOnce(new Error('Refresh required')).mockResolvedValueOnce(undefined);
 
-  await expect(submitter.submit(complete)).resolves.toBe(false);
+  await expect(submitter.submit(complete, [])).resolves.toBe(false);
   expect(submitter.blocksTenderChanges()).toBe(false);
-  await expect(submitter.submit(complete)).resolves.toBe(true);
+  await expect(submitter.submit(complete, [])).resolves.toBe(true);
   expect(submitter.blocksTenderChanges()).toBe(true);
 });
 
@@ -843,4 +843,25 @@ test('a confirmed decline leaves the current list available for another tender',
   });
   await applyTenderChange('draft', marker, before, retry);
   expect(retry).toHaveBeenCalledTimes(1);
+});
+
+test.each(['card', 'cash'])('cannot complete a sale from a queued tap after removing a %s tender', async (method) => {
+  const marker = createPendingMarker();
+  const submitter = createCheckoutSubmitter();
+  const before = [{ method, amount: 100 }];
+  const complete = jest.fn().mockResolvedValue(undefined);
+
+  await applyTenderChange('draft', marker, before, async (commit) => {
+    if (method === 'card') {
+      await voidDraftCard(marker, async () => {}, () => commit(jest.fn()));
+    } else {
+      commit(jest.fn());
+    }
+  });
+
+  await expect(submitter.submit(complete, before)).resolves.toBe(false);
+  expect(complete).not.toHaveBeenCalled();
+  expect(submitter.blocksTenderChanges()).toBe(false);
+  await expect(submitter.submit(complete, [{ method, amount: 100 }])).resolves.toBe(true);
+  expect(complete).toHaveBeenCalledTimes(1);
 });

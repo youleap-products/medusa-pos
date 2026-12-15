@@ -587,8 +587,9 @@ export default function CheckoutScreen() {
     const focus = checkoutFocus.current;
     if (!focus || !isSettled || tenderCurrencyError || charging.current || removing.current) return;
     const tenderPayload = tenders.map(({ id: _id, ...rest }) => rest);
-    const confirmed = await checkoutSubmitter.submit(() =>
-      completeOrder.mutateAsync({ tenders: tenderPayload, shippingOptionId }),
+    const confirmed = await checkoutSubmitter.submit(
+      () => completeOrder.mutateAsync({ tenders: tenderPayload, shippingOptionId }),
+      tenders,
     );
     if (!confirmed || checkoutFocus.current !== focus) return;
 
