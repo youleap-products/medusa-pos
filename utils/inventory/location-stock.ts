@@ -2,6 +2,32 @@ import type { AdminInventoryLevel, AdminProductVariant } from '@medusajs/types';
 
 export type LocationStock = { status: 'reported'; units: number } | { status: 'unconfirmed' };
 
+type StockVariantSelection =
+  | { status: 'incomplete' }
+  | { status: 'unconfirmed' }
+  | { status: 'matched'; variantId: string };
+
+type StockVariantOption = { option_id?: string | null; value: string };
+
+export function resolveStockVariant(
+  options: readonly { id: string }[],
+  variants: readonly { id: string; options?: StockVariantOption[] | null }[],
+  selection: Record<string, string>,
+): StockVariantSelection {
+  if (!options.every((option) => selection[option.id] !== undefined)) {
+    return { status: 'incomplete' };
+  }
+
+  const [match, secondMatch] = variants.filter((variant) =>
+    options.every((option) =>
+      variant.options?.some(
+        (candidate) => candidate.option_id === option.id && candidate.value === selection[option.id],
+      ),
+    ),
+  );
+  return match && !secondMatch ? { status: 'matched', variantId: match.id } : { status: 'unconfirmed' };
+}
+
 type InventoryVariant = Pick<AdminProductVariant, 'id' | 'manage_inventory' | 'inventory_items'>;
 type LocationLevel = Pick<AdminInventoryLevel, 'inventory_item_id' | 'location_id' | 'available_quantity'>;
 

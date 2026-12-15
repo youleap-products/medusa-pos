@@ -1,4 +1,4 @@
-import { readMedusaLocationStock } from '../location-stock';
+import { readMedusaLocationStock, resolveStockVariant } from '../location-stock';
 
 const locationId = 'sl_selected';
 const variantId = 'variant_sample';
@@ -68,5 +68,50 @@ describe('Medusa stock for a register location', () => {
       readMedusaLocationStock(variantId, locationId, async () => [{ ...variant, manage_inventory: false }], listLevels),
     ).resolves.toEqual({ status: 'unconfirmed' });
     expect(listLevels).not.toHaveBeenCalled();
+  });
+});
+
+describe('stock variant selection', () => {
+  const options = [{ id: 'color' }, { id: 'size' }];
+  const selection = { color: 'green', size: 'M' };
+  const green = {
+    id: 'variant_green',
+    options: [
+      { option_id: 'color', value: 'green' },
+      { option_id: 'size', value: 'M' },
+    ],
+  };
+  const blue = {
+    id: 'variant_blue',
+    options: [
+      { option_id: 'color', value: 'blue' },
+      { option_id: 'size', value: 'M' },
+    ],
+  };
+
+  it('selects stock only for a unique complete match', () => {
+    expect(resolveStockVariant(options, [blue, green], selection)).toEqual({
+      status: 'matched',
+      variantId: green.id,
+    });
+  });
+
+  it('does not choose an arbitrary variant when two variants have the same options', () => {
+    expect(resolveStockVariant(options, [green, { ...green, id: 'variant_other' }], selection)).toEqual({
+      status: 'unconfirmed',
+    });
+  });
+
+  it('does not confirm stock when no variant matches a complete selection', () => {
+    expect(resolveStockVariant(options, [blue], selection)).toEqual({ status: 'unconfirmed' });
+  });
+
+  it('waits for the cashier to choose every option', () => {
+    expect(resolveStockVariant(options, [blue, green], { size: 'M' })).toEqual({ status: 'incomplete' });
+  });
+
+  it('accepts a singleton without options and treats several optionless variants as ambiguous', () => {
+    expect(resolveStockVariant([], [{ id: 'only' }], {})).toEqual({ status: 'matched', variantId: 'only' });
+    expect(resolveStockVariant([], [{ id: 'first' }, { id: 'second' }], {})).toEqual({ status: 'unconfirmed' });
   });
 });

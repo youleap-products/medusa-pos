@@ -8,6 +8,7 @@ import { OptionPicker } from '@/components/ui/OptionPicker';
 import { QuantityPicker } from '@/components/ui/QuantityPicker';
 import { Text } from '@/components/ui/Text';
 import { useSettings } from '@/contexts/settings';
+import { resolveStockVariant } from '@/utils/inventory/location-stock';
 import { AdminProductImage } from '@medusajs/types';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import * as React from 'react';
@@ -109,13 +110,12 @@ const ProductDetails: React.FC<{ animateOut: (callback?: () => void) => void }> 
       variant.options?.some((option) => option.option_id === optionId && option.value === value),
     );
   });
-  const productOptions = product?.options ?? [];
-  const completeStockSelection = productOptions.length
-    ? productOptions.every((option) => selectedOptions[option.id] !== undefined)
-    : product?.variants?.length === 1;
-  const stockVariant = completeStockSelection ? selectedVariant : undefined;
+  const stockSelection = resolveStockVariant(product?.options ?? [], product?.variants ?? [], selectedOptions);
   const stockLocation = settings.data?.stock_location;
-  const locationStock = useLocationStock(stockVariant?.id, stockLocation?.id);
+  const locationStock = useLocationStock(
+    stockSelection.status === 'matched' ? stockSelection.variantId : undefined,
+    stockLocation?.id,
+  );
   const addToDraftOrder = useAddToDraftOrder({
     onError: (error) => {
       console.error('Error adding items to draft order:', error);
@@ -267,12 +267,15 @@ const ProductDetails: React.FC<{ animateOut: (callback?: () => void) => void }> 
               className="mb-4"
             /> */}
 
-          {stockVariant && (
+          {stockSelection.status !== 'incomplete' && (
             <View className="mb-4 rounded-xl border border-gray-200 p-3">
               <Text accessibilityLiveRegion="polite">
                 {locationStock.isFetching
                   ? 'Checking stock at the register location…'
-                  : !locationStock.isPaused && locationStock.isSuccess && locationStock.data.status === 'reported'
+                  : stockSelection.status === 'matched' &&
+                      !locationStock.isPaused &&
+                      locationStock.isSuccess &&
+                      locationStock.data.status === 'reported'
                     ? `Medusa reports ${locationStock.data.units} units at ${stockLocation?.name}.`
                     : 'Stock at the register location could not be confirmed.'}
               </Text>
