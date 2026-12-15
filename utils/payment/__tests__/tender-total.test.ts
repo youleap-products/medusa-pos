@@ -1,9 +1,26 @@
-import { validateTenderTotal } from '../tender-total';
+import { parseTenderAmount, validateTenderTotal } from '../tender-total';
 
 const mixedTenders = [
   { method: 'cash' as const, amount: 2850 },
   { method: 'card' as const, amount: 1280, caspit_uid: 'terminal-1280' },
 ];
+
+test.each([
+  ['12', 1200],
+  ['12.', 1200],
+  ['12.50', 1250],
+  ['12,50', 1250],
+  ['.5', 50],
+  [',05', 5],
+  [' 0.01 ', 1],
+])('converts a complete tender amount %p to exact minor units', (input, amount) => {
+  expect(parseTenderAmount(input)).toBe(amount);
+});
+
+test.each(['', '0', '-4', '12.345', '12.50abc', '12.5.0', '1e2', '1,234.00', '90071992547409.92'])(
+  'rejects ambiguous or unsafe tender input %p before payment',
+  input => expect(parseTenderAmount(input)).toBe(0),
+);
 
 test('accepts mixed cash and card with the same total as the current draft', () => {
   expect(() => validateTenderTotal(mixedTenders, 41.3)).not.toThrow();

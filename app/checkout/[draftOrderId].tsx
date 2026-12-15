@@ -33,6 +33,7 @@ import { Text } from '@/components/ui/Text';
 import { useSettings } from '@/contexts/settings';
 import { getOrderCompletionPresentation, OrderReconciliationRequired } from '@/utils/payment/order-completion';
 import { paymentService } from '@/utils/payment/PaymentService';
+import { parseTenderAmount } from '@/utils/payment/tender-total';
 import { shortenXfield } from '@/utils/payment/xfield';
 import { hardwareService } from '@/utils/hardware/HardwareService';
 import { formatDate } from '@/utils/date';
@@ -398,12 +399,7 @@ export default function CheckoutScreen() {
     [draftOrder.data, currencyCode, orderTotalAgorot],
   );
 
-  /** Parses the amount input as agorot. Returns 0 for invalid input. */
-  const parseAmountInput = React.useCallback((): number => {
-    const parsed = parseFloat(amountInput);
-    if (!Number.isFinite(parsed) || parsed <= 0) return 0;
-    return Math.round(parsed * 100);
-  }, [amountInput]);
+  const requestedAmount = parseTenderAmount(amountInput);
 
   const charging = React.useRef(false);
   const review = React.useRef(false);
@@ -418,16 +414,11 @@ export default function CheckoutScreen() {
     if (!draftOrderId) return;
     if (review.current) return requireReview();
     if (completingDraft || charging.current || removing.current || remaining <= 0) return;
-    const requested = parseAmountInput();
-    if (requested <= 0) {
-      setAddError({ message: 'Enter an amount greater than zero' });
-      setAddState('failed');
-      return;
-    }
+    if (requestedAmount <= 0) return;
     // Clamp to remaining so a single tender never overpays the order. Cash
     // overpayment is a cashier-side concern (count back change manually) — we
     // record only what was applied to the sale.
-    const amount = Math.min(requested, remaining);
+    const amount = Math.min(requestedAmount, remaining);
 
     if (selectedMethod === 'cash') {
       charging.current = true;
@@ -482,7 +473,7 @@ export default function CheckoutScreen() {
     } finally {
       charging.current = false;
     }
-  }, [draftOrderId, parseAmountInput, remaining, selectedMethod, addTender, completingDraft, recordCashTender, tenders]);
+  }, [draftOrderId, requestedAmount, remaining, selectedMethod, addTender, completingDraft, recordCashTender, tenders]);
 
   const handleRemoveTender = React.useCallback(
     async (tender: Tender) => {
@@ -841,6 +832,9 @@ export default function CheckoutScreen() {
                       placeholder="0.00"
                       className="rounded-xl border border-gray-200 px-4 py-3 text-base"
                     />
+                    {amountInput.trim() && remaining > 0 && requestedAmount <= 0 ? (
+                      <Text className="mt-1 text-error-500">Enter a positive amount with up to two decimal places.</Text>
+                    ) : null}
                   </View>
                 </>
               )}
@@ -868,7 +862,7 @@ export default function CheckoutScreen() {
                   <Button
                     className="flex-1"
                     onPress={handleAddTender}
-                    disabled={!isDraftOrder || completeOrder.isPending || parseAmountInput() <= 0}
+                    disabled={!isDraftOrder || completeOrder.isPending || requestedAmount <= 0}
                   >
                     Add {selectedMethod === 'cash' ? 'cash' : 'card'}
                   </Button>

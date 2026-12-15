@@ -4,6 +4,15 @@ type TenderForValidation = {
   caspit_uid?: string;
 };
 
+export function parseTenderAmount(input: string): number {
+  const value = input.trim();
+  if (!/^(?:\d+(?:[.,]\d{0,2})?|[.,]\d{1,2})$/.test(value)) return 0;
+
+  const [whole, fraction = ''] = value.split(/[.,]/);
+  const minorUnits = Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
+  return Number.isSafeInteger(minorUnits) && minorUnits > 0 ? minorUnits : 0;
+}
+
 /** Check the applied tender amounts before converting the Medusa draft. */
 export function validateTenderTotal(tenders: readonly TenderForValidation[], draftTotal: number | undefined) {
   const total = typeof draftTotal === 'number' && draftTotal >= 0 ? Math.round(draftTotal * 100) : NaN;
