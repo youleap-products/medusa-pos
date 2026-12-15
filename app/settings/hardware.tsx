@@ -35,7 +35,7 @@ const FEATURES: readonly FeatureRow[] = [
     description: 'Pops the drawer when a cash tender is taken.',
     test: () => hardwareService.testCashDrawer(),
     testLabel: 'Pop drawer',
-    sentMessage: 'Test sent. Check that the drawer opened.',
+    sentMessage: 'Check whether the drawer opened.',
   },
 ];
 
