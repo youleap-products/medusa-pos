@@ -2,7 +2,7 @@ import { useMedusaSdk } from '@/contexts/auth';
 import { useSettings } from '@/contexts/settings';
 import { showErrorToast } from '@/utils/errors';
 import { paymentService } from '@/utils/payment/PaymentService';
-import { shortenXfield } from '@/utils/payment/xfield';
+import { OriginalCharge, voidOriginalCharge } from '@/utils/payment/order-void';
 import { AdminOrder, AdminOrderFilters, AdminOrderListResponse } from '@medusajs/types';
 import {
   DefaultError,
@@ -63,96 +63,42 @@ export const useOrder = (orderId: string) => {
     queryFn: async () => {
       return sdk.admin.order.retrieve(orderId, {
         fields:
-          '+tax_total,+discount_total,+subtotal,+total,+items.variant.options.*,+items.variant.options.option.*,+items.variant.inventory_quantity,+customer.*,+metadata,+payment_status,+payment_collections.*,+payment_collections.payments.*,+fulfillments.*,+fulfillments.items.*',
+          '+tax_total,+discount_total,+subtotal,+total,+items.variant.options.*,+items.variant.options.option.*,+items.variant.inventory_quantity,+customer.*,+metadata,+summary,+credit_lines.*,+payment_status,+payment_collections.*,+payment_collections.payments.*,+fulfillments.*,+fulfillments.items.*',
       });
     },
     enabled: !!orderId,
   });
 };
 
-export type RefundOrderInput = {
-  order: AdminOrder;
-  /** Amount to refund in agorot. Defaults to the full paid amount. */
-  amount?: number;
-};
-
-export type RefundOrderResult = {
-  /** Which path was taken */
-  method: 'void' | 'refund';
-};
-
-/**
- * Refunds (or voids) a completed POS order.
- *
- * Decision logic:
- * - If `order.metadata.caspit_uid` exists → **void** (same-day cancel, no card needed).
- *   Void is only valid before end-of-day Shva transmission.
- * - Otherwise → **independent refund** (cardholder taps card again on terminal).
- *
- * After the terminal approves, records the refund in Medusa via the payment SDK
- * so the order's `refunded_amount` is updated correctly.
- */
-export const useRefundOrder = (
-  options?: Omit<
-    UseMutationOptions<RefundOrderResult, DefaultError, RefundOrderInput>,
-    'mutationKey' | 'mutationFn'
-  >,
-) => {
+export const useVoidOrderPayment = () => {
   const sdk = useMedusaSdk();
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationKey: ['orders', 'refund'],
-    mutationFn: async ({ order, amount }: RefundOrderInput): Promise<RefundOrderResult> => {
-      const refundAmount = amount ?? order.total;
-      const caspitUid = order.metadata?.caspit_uid as string | undefined;
-
-      // Use void if we have the uid and the order was paid today (same-day cancel)
-      if (caspitUid) {
-        const result = await paymentService.void({
-          originalUid: caspitUid,
-          xfield: shortenXfield(`V${order.id}`),
-          amount: refundAmount,
-          creditTerms: '1',
-          tranType: '1',
-        });
-
-        if (!result.success) {
-          throw new Error(result.errorMessage ?? `Terminal void failed (${result.errorCode})`);
-        }
-      } else {
-        // Independent refund — cardholder taps card on terminal
-        const result = await paymentService.refund({
-          amount: refundAmount,
-          xfield: shortenXfield(`R${order.id}`),
-        });
-
-        if (!result.success) {
-          throw new Error(result.errorMessage ?? `Terminal refund failed (${result.errorCode})`);
-        }
+    mutationKey: ['orders', 'void'],
+    retry: false,
+    networkMode: 'always', // Never queue a terminal request for automatic replay on reconnect.
+    mutationFn: async (confirmed: OriginalCharge) => {
+      if (process.env.EXPO_PUBLIC_PAYMENT_PROVIDER !== 'ashrait') {
+        throw new Error('The original terminal provider is unavailable.');
       }
 
-      // Record the refund in Medusa so payment_status updates correctly
-      const payment = order.payment_collections
-        ?.flatMap((col) => col.payments ?? [])
-        .find((p) => (p.captured_amount ?? 0) > 0);
-
-      if (payment) {
-        await sdk.admin.payment.refund(payment.id, { amount: refundAmount });
-      }
-
-      return { method: caspitUid ? 'void' : 'refund' };
+      await voidOriginalCharge(confirmed, {
+        retrieve: async (id) => {
+          const { order } = await sdk.admin.order.retrieve(id, {
+            fields:
+              '+total,+currency_code,+summary,+metadata,+payment_status,+credit_lines.*,+payment_collections.*,+payment_collections.payments.*',
+          });
+          return order;
+        },
+        voidCharge: (request) => paymentService.void(request),
+        record: async (id, amount) => {
+          const { payment } = await sdk.admin.payment.refund(id, { amount });
+          return payment;
+        },
+      });
     },
-    ...options,
-    onSuccess: async (data, variables, context) => {
-      await queryClient.invalidateQueries({ queryKey: ['orders', 'order', variables.order.id] });
-      await queryClient.invalidateQueries({ queryKey: ['orders'] });
-      return options?.onSuccess?.(data, variables, context);
-    },
-    onError: (error, variables, context) => {
-      showErrorToast(error);
-      return options?.onError?.(error, variables, context);
-    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['orders'] }),
   });
 };
 
@@ -167,10 +113,7 @@ export type FulfillOrderInput = {
  * createFulfillment → createShipment happens in a single action with no tracking info.
  */
 export const useFulfillOrder = (
-  options?: Omit<
-    UseMutationOptions<void, DefaultError, FulfillOrderInput>,
-    'mutationKey' | 'mutationFn'
-  >,
+  options?: Omit<UseMutationOptions<void, DefaultError, FulfillOrderInput>, 'mutationKey' | 'mutationFn'>,
 ) => {
   const sdk = useMedusaSdk();
   const queryClient = useQueryClient();
@@ -202,10 +145,8 @@ export const useFulfillOrder = (
       // createFulfillment uses this to resolve a fulfillment provider — much
       // cleaner than pre-attaching a shipping_method to the order, and it
       // makes shipping a fulfillment-time concern (POS sales rarely ship).
-      const shippingOptionId =
-        (order.metadata as Record<string, unknown> | null | undefined)?.pos_shipping_option_id as
-          | string
-          | undefined;
+      const shippingOptionId = (order.metadata as Record<string, unknown> | null | undefined)
+        ?.pos_shipping_option_id as string | undefined;
 
       console.log('[fulfillOrder] step: createFulfillment', {
         orderId: order.id,
@@ -223,12 +164,16 @@ export const useFulfillOrder = (
         });
         console.log('[fulfillOrder] createFulfillment done');
       } catch (e: any) {
-        console.error('[fulfillOrder] createFulfillment failed', e?.status, JSON.stringify({
-          message: e?.message,
-          statusText: e?.statusText,
-          type: e?.type,
-          response: e?.response,
-        }));
+        console.error(
+          '[fulfillOrder] createFulfillment failed',
+          e?.status,
+          JSON.stringify({
+            message: e?.message,
+            statusText: e?.statusText,
+            type: e?.type,
+            response: e?.response,
+          }),
+        );
         throw e;
       }
 
