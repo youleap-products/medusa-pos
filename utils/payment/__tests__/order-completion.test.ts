@@ -11,6 +11,7 @@ import {
   OrderReconciliationRequired,
   requireCompletedOrder,
   requireDraftOrderForCompletion,
+  voidDraftCard,
 } from '../order-completion';
 
 const prepare = async () => {};
@@ -106,6 +107,54 @@ test('keep the cashier in reconciliation if the storage adapter does not erase t
 
   await expect(chargeDraftCard(marker, async () => ({ success: false, errorCategory: 'card' }), jest.fn()))
     .rejects.toBeInstanceOf(OrderReconciliationRequired);
+
+  expect(await marker.isPending()).toBe(true);
+});
+
+test('a new checkout visit cannot charge while a void is unconfirmed', async () => {
+  const marker = createPendingMarker();
+  const retryPayment = jest.fn();
+  const remove = jest.fn();
+
+  await expect(voidDraftCard(marker, async () => {
+    expect(await marker.isPending()).toBe(true);
+    await expect(applyDraftTender('reopened-after-void', marker, retryPayment))
+      .rejects.toBeInstanceOf(OrderReconciliationRequired);
+    throw new Error('Void not confirmed');
+  }, remove)).rejects.toBeInstanceOf(OrderReconciliationRequired);
+
+  expect(retryPayment).not.toHaveBeenCalled();
+  expect(remove).not.toHaveBeenCalled();
+  expect(await marker.isPending()).toBe(true);
+});
+
+test('a void does not reach the terminal without a durable recovery marker', async () => {
+  const marker = createPendingMarker();
+  const voidCard = jest.fn();
+  marker.markPending.mockRejectedValueOnce(new Error('Storage unavailable'));
+
+  await expect(voidDraftCard(marker, voidCard, jest.fn())).rejects.toThrow('Storage unavailable');
+  expect(voidCard).not.toHaveBeenCalled();
+});
+
+test('remove the original tender before clearing the confirmed void marker', async () => {
+  const marker = createPendingMarker();
+  const remove = jest.fn();
+  const voidCard = jest.fn(async () => {});
+
+  await voidDraftCard(marker, voidCard, remove);
+
+  expect(voidCard.mock.invocationCallOrder[0]).toBeLessThan(remove.mock.invocationCallOrder[0]);
+  expect(remove.mock.invocationCallOrder[0]).toBeLessThan(marker.clear.mock.invocationCallOrder[0]);
+  expect(await marker.isPending()).toBe(false);
+});
+
+test('a confirmed void after the cashier leaves still requires reconciliation', async () => {
+  const marker = createPendingMarker();
+
+  await expect(voidDraftCard(marker, async () => {}, () => {
+    throw new Error('Checkout was closed during the request');
+  })).rejects.toBeInstanceOf(OrderReconciliationRequired);
 
   expect(await marker.isPending()).toBe(true);
 });

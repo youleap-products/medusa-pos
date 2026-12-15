@@ -32,7 +32,14 @@ import { Layout } from '@/components/ui/Layout';
 import { Text } from '@/components/ui/Text';
 import { useSettings } from '@/contexts/settings';
 import { useMedusaSdk } from '@/contexts/auth';
-import { applyDraftTender, chargeDraftCard, createCheckoutSubmitter, getOrderCompletionPresentation, OrderReconciliationRequired } from '@/utils/payment/order-completion';
+import {
+  applyDraftTender,
+  chargeDraftCard,
+  createCheckoutSubmitter,
+  getOrderCompletionPresentation,
+  OrderReconciliationRequired,
+  voidDraftCard,
+} from '@/utils/payment/order-completion';
 import { paymentService } from '@/utils/payment/PaymentService';
 import { getCaspitChargeCurrencyError } from '@/utils/payment/providers/caspit/caspit-xml';
 import { checkTenderDraft, getTenderCurrencyError, parseTenderAmount } from '@/utils/payment/tender-total';
@@ -520,30 +527,54 @@ export default function CheckoutScreen() {
 
   const handleRemoveTender = React.useCallback(
     async (tender: Tender) => {
+      const focus = checkoutFocus.current;
+      if (!draftOrderId || !focus) return;
       if (review.current) return requireReview();
-      if (checkoutSubmitter.blocksTenderChanges() || charging.current || removing.current || completeOrder.isPending) return;
+      if (checkoutSubmitter.blocksTenderChanges() || charging.current || removing.current || completingDraft) return;
       removing.current = true;
       try {
-        if (tender.method === 'card') {
-          await confirmRemoval(tender.caspit_uid, (originalUid) =>
-            paymentService.void({
-              originalUid,
-              xfield: shortenXfield(`${draftOrderId}-v-${tender.id}`),
-              amount: tender.amount,
-              creditTerms: '1',
-              tranType: '1',
-            }),
+        const recoveryMarker = orderCompletionStorage(draftOrderId);
+        await applyDraftTender(draftOrderId, recoveryMarker, async () => {
+          if (checkoutFocus.current !== focus) return;
+          if (tender.method === 'cash') {
+            removeTender(tender.id);
+            return;
+          }
+
+          await voidDraftCard(
+            recoveryMarker,
+            async () => {
+              if (checkoutFocus.current !== focus) throw new OrderReconciliationRequired();
+              await confirmRemoval(tender.caspit_uid, (originalUid) =>
+                paymentService.void({
+                  originalUid,
+                  xfield: shortenXfield(`${draftOrderId}-v-${tender.id}`),
+                  amount: tender.amount,
+                  creditTerms: '1',
+                  tranType: '1',
+                }),
+              );
+            },
+            () => {
+              if (checkoutFocus.current !== focus) throw new OrderReconciliationRequired();
+              removeTender(tender.id);
+            },
           );
+        });
+      } catch (error) {
+        void refreshPendingCompletion();
+        if (checkoutFocus.current !== focus) return;
+        if (error instanceof OrderReconciliationRequired) {
+          review.current = true;
+          Alert.alert('Void not confirmed', 'Check the order and terminal before taking another payment.');
+        } else {
+          Alert.alert('Payment removal unavailable', error instanceof Error ? error.message : 'Check the cart and try again.');
         }
-        removeTender(tender.id);
-      } catch {
-        review.current = true;
-        Alert.alert('Void not confirmed', 'Payment retained. Check the terminal before proceeding.');
       } finally {
         removing.current = false;
       }
     },
-    [draftOrderId, removeTender, checkoutSubmitter, completeOrder.isPending],
+    [draftOrderId, removeTender, checkoutSubmitter, completingDraft, refreshPendingCompletion],
   );
 
   const dismissAddFailure = React.useCallback(() => {

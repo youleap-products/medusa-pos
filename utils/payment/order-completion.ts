@@ -45,26 +45,45 @@ export async function applyDraftTender(
   }
 }
 
-// Called under the checkout lock after the current draft has been verified.
-export async function chargeDraftCard(
+// Run under the checkout lock. A restart during a terminal request must preserve the marker.
+async function withTerminalRecovery<T>(
   pending: Pick<PendingCompletion, 'markPending' | 'clear' | 'isPending'>,
-  charge: () => Promise<PaymentResult | null>,
-  addApprovedTender: (result: PaymentResult) => void,
-): Promise<PaymentResult | null> {
-  // A restart while the terminal is waiting must preserve the review guard.
+  request: () => Promise<T>,
+): Promise<T> {
   await pending.markPending();
 
   try {
-    const result = await charge();
-    if (result && needsReview(result)) throw new OrderReconciliationRequired();
-    if (result?.success) addApprovedTender(result);
-
+    const result = await request();
     await pending.clear();
     if (await pending.isPending()) throw new OrderReconciliationRequired();
     return result;
   } catch {
     throw new OrderReconciliationRequired();
   }
+}
+
+export function chargeDraftCard(
+  pending: Pick<PendingCompletion, 'markPending' | 'clear' | 'isPending'>,
+  charge: () => Promise<PaymentResult | null>,
+  addApprovedTender: (result: PaymentResult) => void,
+): Promise<PaymentResult | null> {
+  return withTerminalRecovery(pending, async () => {
+    const result = await charge();
+    if (result && needsReview(result)) throw new OrderReconciliationRequired();
+    if (result?.success) addApprovedTender(result);
+    return result;
+  });
+}
+
+export function voidDraftCard(
+  pending: Pick<PendingCompletion, 'markPending' | 'clear' | 'isPending'>,
+  confirmVoid: () => Promise<void>,
+  removeVoidedTender: () => void,
+): Promise<void> {
+  return withTerminalRecovery(pending, async () => {
+    await confirmVoid();
+    removeVoidedTender();
+  });
 }
 
 export async function editDraftCheckout<T>(
