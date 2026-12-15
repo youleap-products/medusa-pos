@@ -32,12 +32,18 @@ class HardwareService {
     this.cashDrawer = getCashDrawer(key);
   }
 
-  printReceipt(data: ReceiptData): Promise<void> {
+  async printReceipt(data: ReceiptData): Promise<void> {
     if (!isHardwareEnabled('printer')) {
       console.log('[HardwareService] printReceipt skipped — printer disabled in settings');
-      return Promise.resolve();
+      return;
     }
-    return this.printer.printReceipt(data);
+    // Printing is optional after payment. The settings diagnostic calls the
+    // adapter directly so it can show a failure without affecting the sale.
+    try {
+      await this.printer.printReceipt(data);
+    } catch {
+      console.warn('[HardwareService] Could not send the receipt to the printer');
+    }
   }
 
   openCashDrawer(): Promise<void> {

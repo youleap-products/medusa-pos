@@ -35,7 +35,7 @@ export interface ReceiptData {
 }
 
 export interface Printer {
-  /** Render and print a receipt. Resolves once the buffer is committed. */
+  /** Dispatch a receipt to the printer. Dispatch does not confirm paper output. */
   printReceipt(data: ReceiptData): Promise<void>;
 }
 

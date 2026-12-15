@@ -17,6 +17,7 @@ interface FeatureRow {
   test: () => Promise<void>;
   /** Verb shown on the test button + status messages. */
   testLabel: string;
+  sentMessage: string;
 }
 
 const FEATURES: readonly FeatureRow[] = [
@@ -26,6 +27,7 @@ const FEATURES: readonly FeatureRow[] = [
     description: 'Prints itemized receipts after each completed sale.',
     test: () => hardwareService.testPrinter(),
     testLabel: 'Print test',
+    sentMessage: 'Test sent. Check for a printed receipt.',
   },
   {
     key: 'cashDrawer',
@@ -33,6 +35,7 @@ const FEATURES: readonly FeatureRow[] = [
     description: 'Pops the drawer when a cash tender is taken.',
     test: () => hardwareService.testCashDrawer(),
     testLabel: 'Pop drawer',
+    sentMessage: 'Test sent. Check that the drawer opened.',
   },
 ];
 
@@ -81,8 +84,8 @@ const FeatureCard: React.FC<{
       </View>
 
       <View className="mt-3 flex-row items-center justify-between gap-3">
-        <Text className="flex-1 text-xs text-gray-400" numberOfLines={1}>
-          {status === 'failed' ? errorMessage : status === 'ok' ? 'Device responded.' : ''}
+        <Text className="flex-1 text-xs text-gray-400" accessibilityLiveRegion="polite">
+          {status === 'failed' ? errorMessage : status === 'ok' ? feature.sentMessage : ''}
         </Text>
         <Button
           variant="outline"

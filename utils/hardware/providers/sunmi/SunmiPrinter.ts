@@ -13,7 +13,9 @@ import { getSunmiService } from './sunmi-service';
 export class SunmiPrinter implements Printer {
   async printReceipt(data: ReceiptData): Promise<void> {
     const service = getSunmiService();
-    if (!service) return;
+    if (!service) {
+      throw new Error('The Sunmi printer service is unavailable.');
+    }
     try {
       service.printerInit();
       this.writeHeader(service, data);
@@ -22,8 +24,8 @@ export class SunmiPrinter implements Printer {
       this.writePayment(service, data);
       service.lineWrap(4);
       service.commitPrinterBuffer();
-    } catch (e) {
-      console.warn('[SunmiPrinter] printReceipt failed:', e);
+    } catch {
+      throw new Error('Could not send the receipt to the Sunmi printer.');
     }
   }
 
