@@ -1,4 +1,4 @@
-import { confirmRemoval, createCashTenderRecorder, needsReview } from '@/utils/payment/safety';
+import { confirmRemoval, createCashTenderRecorder, finishCheckoutReceiptPrint, needsReview } from '@/utils/payment/safety';
 import { Alert } from 'react-native';
 import { useCustomers } from '@/api/hooks/customers';
 import { useReconciliationOrderStatus } from '@/api/hooks/orders';
@@ -343,6 +343,7 @@ export default function CheckoutScreen() {
   const [addState, setAddState] = React.useState<AddTenderState>('idle');
   const [addError, setAddError] = React.useState<PaymentError>({});
   const [chargingAmount, setChargingAmount] = React.useState<number>(0);
+  const [receiptPrintState, setReceiptPrintState] = React.useState<'idle' | 'printing' | 'failed'>('idle');
 
   // Shipping option picker — optional. POS sales default to in-store pickup
   // (no shipping_option_id), so we don't auto-pick. The cashier opens the
@@ -554,7 +555,13 @@ export default function CheckoutScreen() {
     const tenderPayload = tenders.map(({ id: _id, ...rest }) => rest);
     completeOrder.mutate(
       { tenders: tenderPayload, shippingOptionId },
-      { onSuccess: () => hardwareService.printReceipt(buildReceiptData(tenders)) },
+      {
+        onSuccess: () => {
+          setReceiptPrintState('printing');
+          void finishCheckoutReceiptPrint(() => hardwareService.printReceipt(buildReceiptData(tenders)))
+            .then(setReceiptPrintState);
+        },
+      },
     );
   }, [isSettled, tenderCurrencyError, tenders, shippingOptionId, completeOrder, buildReceiptData]);
 
@@ -990,6 +997,14 @@ export default function CheckoutScreen() {
         <InfoBanner colorScheme="success" className="mb-4">
           The order has been placed successfully. You can track the order status on Orders screen.
         </InfoBanner>
+        {receiptPrintState === 'printing' ? (
+          <Text className="mb-4" accessibilityLiveRegion="polite">Waiting for the receipt printer…</Text>
+        ) : null}
+        {receiptPrintState === 'failed' ? (
+          <InfoBanner colorScheme="error" className="mb-4">
+            Receipt printing could not be confirmed. Check the printer and use Orders to find the completed sale. Do not take payment again.
+          </InfoBanner>
+        ) : null}
         {!isDraftOrder && (
           <Button
             className="mb-2"

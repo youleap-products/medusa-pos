@@ -20,6 +20,15 @@ export async function recordPayments(post: () => Promise<unknown>) {
   }
 }
 
+export async function finishCheckoutReceiptPrint(print: () => Promise<void>): Promise<'idle' | 'failed'> {
+  try {
+    await print();
+    return 'idle';
+  } catch {
+    return 'failed';
+  }
+}
+
 export function createCashTenderRecorder<TenderSnapshot extends object>() {
   let pending = false;
   const recordedSnapshots = new WeakSet<TenderSnapshot>();

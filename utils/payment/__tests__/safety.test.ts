@@ -1,4 +1,4 @@
-import { providerKey, confirmRemoval, createCashTenderRecorder, recordPayments, needsReview } from '../safety';
+import { providerKey, confirmRemoval, createCashTenderRecorder, finishCheckoutReceiptPrint, recordPayments, needsReview } from '../safety';
 test.each([undefined, 'mock', 'invalid', ''])('reject release configuration %p', (key) => {
   expect(() => providerKey(key, false)).toThrow();
 });
@@ -28,6 +28,21 @@ test.each([404, 500])('posting failure %i blocks completion', async (status) => 
   const post = jest.fn().mockRejectedValue({ status });
   await expect(recordPayments(post)).rejects.toThrow('Do not charge');
   expect(post).toHaveBeenCalledTimes(1);
+});
+test('returns to the confirmed sale state when the receipt printer resolves', async () => {
+  const print = jest.fn().mockResolvedValue(undefined);
+  await expect(finishCheckoutReceiptPrint(print)).resolves.toBe('idle');
+  expect(print).toHaveBeenCalledTimes(1);
+});
+test('reports a receipt printer failure without retrying the print', async () => {
+  const print = jest.fn().mockRejectedValue(new Error('Printer disconnected'));
+  await expect(finishCheckoutReceiptPrint(print)).resolves.toBe('failed');
+  expect(print).toHaveBeenCalledTimes(1);
+});
+test('also guards a synchronous printer error after checkout completion', async () => {
+  const print = jest.fn(() => { throw new Error('Printer unavailable'); });
+  await expect(finishCheckoutReceiptPrint(print)).resolves.toBe('failed');
+  expect(print).toHaveBeenCalledTimes(1);
 });
 test('a double tap opens the cash drawer and records cash once', async () => {
   const recordCashTender = createCashTenderRecorder<readonly number[]>();
