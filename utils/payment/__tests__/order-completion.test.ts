@@ -2,6 +2,7 @@ import { FetchError } from '@medusajs/js-sdk';
 import { validateTenderCurrency, validateTenderTotal } from '../tender-total';
 import {
   applyDraftTender,
+  applyTenderChange,
   cancelDraftCheckout,
   chargeDraftCard,
   createCheckoutSubmitter,
@@ -812,4 +813,34 @@ test('keeps a confirmed sale successful if erasing its marker fails', async () =
   await expect(createOrderCompletion('draft-one', marker)(prepare, convert, finish)).resolves.toBeUndefined();
   expect(finish).toHaveBeenCalledTimes(1);
   expect(await marker.isPending()).toBe(true);
+});
+
+test.each(['charge', 'void', 'cash'])('a queued tap after %s cannot reuse the old tender list', async (operation) => {
+  const marker = createPendingMarker();
+  const before: object[] = [];
+  const mutate = jest.fn();
+  const queued = jest.fn();
+  await applyTenderChange('draft', marker, before, async (commit) => {
+    if (operation === 'charge') {
+      await chargeDraftCard(marker, async () => ({ success: true, uid: 'approved' }), () => commit(mutate));
+    } else if (operation === 'void') {
+      await voidDraftCard(marker, async () => {}, () => commit(mutate));
+    } else commit(mutate);
+  });
+  await applyTenderChange('draft', marker, before, queued);
+  expect(mutate).toHaveBeenCalledTimes(1);
+  expect(queued).not.toHaveBeenCalled();
+  await applyTenderChange('draft', marker, [...before], queued);
+  expect(queued).toHaveBeenCalledTimes(1);
+});
+
+test('a confirmed decline leaves the current list available for another tender', async () => {
+  const marker = createPendingMarker();
+  const before: object[] = [];
+  const retry = jest.fn();
+  await applyTenderChange('draft', marker, before, async (commit) => {
+    await chargeDraftCard(marker, async () => ({ success: false, errorCategory: 'card' }), () => commit(jest.fn()));
+  });
+  await applyTenderChange('draft', marker, before, retry);
+  expect(retry).toHaveBeenCalledTimes(1);
 });

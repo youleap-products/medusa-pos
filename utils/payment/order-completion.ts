@@ -45,6 +45,24 @@ export async function applyDraftTender(
   }
 }
 
+// Queued taps may still close over the old list after the draft lock is released.
+const replacedLists = new WeakSet<readonly unknown[]>();
+
+export function applyTenderChange(
+  draftOrderId: string,
+  pending: Pick<PendingCompletion, 'isPending'>,
+  snapshot: readonly unknown[],
+  apply: (commit: (change: () => void) => void) => Promise<void>,
+): Promise<void> {
+  return applyDraftTender(draftOrderId, pending, async () => {
+    if (replacedLists.has(snapshot)) return;
+    await apply((change) => {
+      replacedLists.add(snapshot);
+      change();
+    });
+  });
+}
+
 // Run under the checkout lock. A restart during a terminal request must preserve the marker.
 async function withTerminalRecovery<T>(
   pending: Pick<PendingCompletion, 'markPending' | 'clear' | 'isPending'>,

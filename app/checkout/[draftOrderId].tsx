@@ -33,7 +33,7 @@ import { Text } from '@/components/ui/Text';
 import { useSettings } from '@/contexts/settings';
 import { useMedusaSdk } from '@/contexts/auth';
 import {
-  applyDraftTender,
+  applyTenderChange,
   chargeDraftCard,
   createCheckoutSubmitter,
   getOrderCompletionPresentation,
@@ -449,7 +449,7 @@ export default function CheckoutScreen() {
     setAddState('verifying');
     try {
       const recoveryMarker = orderCompletionStorage(draftOrderId);
-      await applyDraftTender(draftOrderId, recoveryMarker, async () => {
+      await applyTenderChange(draftOrderId, recoveryMarker, tenders, async (commit) => {
         const check = await checkTenderDraft(
           { id: draftOrderId, totalMinorUnits: orderTotalAgorot, currencyCode: draftCurrencyCode },
           async () => {
@@ -473,7 +473,7 @@ export default function CheckoutScreen() {
             await recordCashTender(
               tenders,
               () => hardwareService.openCashDrawer(),
-              () => addTender({ method: 'cash', amount, currencyCode: draftCurrencyCode }),
+              () => commit(() => addTender({ method: 'cash', amount, currencyCode: draftCurrencyCode })),
             );
           } catch {
             Alert.alert('Cash drawer unavailable', 'Check the cash drawer before adding the cash tender again.');
@@ -491,14 +491,14 @@ export default function CheckoutScreen() {
             : Promise.resolve(null),
           (approved) => {
             if (checkoutFocus.current !== focus) throw new OrderReconciliationRequired();
-            addTender({
+            commit(() => addTender({
               method: 'card',
               amount,
               currencyCode: draftCurrencyCode,
               caspit_uid: approved.uid,
               pan: approved.pan,
               cardName: approved.cardName,
-            });
+            }));
           },
         );
         if (!result || result.success) {
@@ -534,10 +534,10 @@ export default function CheckoutScreen() {
       removing.current = true;
       try {
         const recoveryMarker = orderCompletionStorage(draftOrderId);
-        await applyDraftTender(draftOrderId, recoveryMarker, async () => {
+        await applyTenderChange(draftOrderId, recoveryMarker, tenders, async (commit) => {
           if (checkoutFocus.current !== focus) return;
           if (tender.method === 'cash') {
-            removeTender(tender.id);
+            commit(() => removeTender(tender.id));
             return;
           }
 
@@ -557,7 +557,7 @@ export default function CheckoutScreen() {
             },
             () => {
               if (checkoutFocus.current !== focus) throw new OrderReconciliationRequired();
-              removeTender(tender.id);
+              commit(() => removeTender(tender.id));
             },
           );
         });
@@ -574,7 +574,7 @@ export default function CheckoutScreen() {
         removing.current = false;
       }
     },
-    [draftOrderId, removeTender, checkoutSubmitter, completingDraft, refreshPendingCompletion],
+    [draftOrderId, tenders, removeTender, checkoutSubmitter, completingDraft, refreshPendingCompletion],
   );
 
   const dismissAddFailure = React.useCallback(() => {
