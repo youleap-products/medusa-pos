@@ -60,6 +60,39 @@ function getCodes(variant: AdminProductVariant) {
   return [variant.sku, variant.barcode, variant.ean, variant.upc].flatMap((value) => (value ? [normalize(value)] : []));
 }
 
+function inconsistentVariant(): never {
+  throw new CatalogLookupError('The catalog returned conflicting variant details. Try the search again.');
+}
+
+function optionValues(variant: AdminProductVariant) {
+  return (variant.options ?? []).map(({ option_id, value }) => JSON.stringify([option_id, value])).sort();
+}
+
+function mergeVariant(first: AdminProductVariant, next: AdminProductVariant): AdminProductVariant {
+  for (const field of ['title', 'sku', 'barcode', 'ean', 'upc'] as const) {
+    if (first[field] && next[field] && first[field] !== next[field]) {
+      inconsistentVariant();
+    }
+  }
+
+  const before = optionValues(first);
+  const after = optionValues(next);
+  if (before.length && after.length && (before.length !== after.length || before.some((v, i) => v !== after[i]))) {
+    inconsistentVariant();
+  }
+
+  // The product query may omit options that the variant query includes.
+  return {
+    ...first,
+    title: first.title || next.title,
+    sku: first.sku || next.sku,
+    barcode: first.barcode || next.barcode,
+    ean: first.ean || next.ean,
+    upc: first.upc || next.upc,
+    options: before.length ? first.options : next.options,
+  };
+}
+
 export async function findCatalogVariants(
   lookup: VariantLookup,
   listProducts: (query: AdminProductListParams) => Promise<ProductPage>,
@@ -105,7 +138,15 @@ export async function findCatalogVariants(
   const matches = new Map<string, VariantMatch>();
 
   function addMatch(product: Pick<AdminProduct, 'id' | 'title'>, variant: AdminProductVariant) {
-    matches.set(variant.id, { product, variant, exactCode: getCodes(variant).includes(term) });
+    if (!variant.id || (variant.product_id && variant.product_id !== product.id)) {
+      inconsistentVariant();
+    }
+    const prior = matches.get(variant.id);
+    if (prior && (prior.product.id !== product.id || prior.product.title !== product.title)) {
+      inconsistentVariant();
+    }
+    const resolved = prior ? mergeVariant(prior.variant, variant) : variant;
+    matches.set(variant.id, { product, variant: resolved, exactCode: getCodes(resolved).includes(term) });
   }
 
   for (const product of codeProducts) {
@@ -131,7 +172,7 @@ export async function findCatalogVariants(
   }
   for (const variant of codeCandidates) {
     const product = variant.product_id ? scopedProductsById.get(variant.product_id) : undefined;
-    if (product && !matches.has(variant.id)) {
+    if (product) {
       addMatch(product, variant);
     }
   }
@@ -140,10 +181,7 @@ export async function findCatalogVariants(
     const nameMatches = normalize(product.title).includes(term);
     for (const variant of product.variants ?? []) {
       const variantNameMatches = !!variant.title && normalize(variant.title).includes(term);
-      if (
-        !matches.has(variant.id) &&
-        (nameMatches || variantNameMatches || getCodes(variant).some((code) => code.startsWith(term)))
-      ) {
+      if (nameMatches || variantNameMatches || getCodes(variant).some((code) => code.startsWith(term))) {
         addMatch(product, variant);
       }
     }

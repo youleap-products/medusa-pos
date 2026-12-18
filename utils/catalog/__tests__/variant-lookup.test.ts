@@ -157,3 +157,63 @@ it('accepts a single camera code with a trailing scanner terminator', async () =
   );
   expect(getInitialScanSelection(matches)).toBe('v1');
 });
+
+function size(value: string) {
+  return [{ option_id: 'size', value }] as AdminProductVariant['options'];
+}
+
+function lookupCopies(first: AdminProductVariant, next: AdminProductVariant, parentTitle = 'Ring') {
+  return findCatalogVariants(
+    exactLookup,
+    async ({ id }) => ({
+      products: [id ? product('p1', [], parentTitle) : product('p1', [first], 'Ring')],
+      count: 1,
+    }),
+    async () => ({ variants: [next], count: 1 }),
+  );
+}
+
+it('keeps the size and exact code when only one response includes each detail', async () => {
+  const plain = variant('v1', 'p1', { barcode: 'ABC' });
+  const sized = variant('v1', 'p1', { sku: 'ABC-10', options: size('10') });
+  const matches = await lookupCopies(plain, sized);
+  expect(matches.map(getScanMatchLabel)).toEqual(['Ring · 10 · ABC-10 · ABC']);
+  expect(getInitialScanSelection(matches)).toBe('v1');
+});
+
+it('keeps the original size when a later result lacks options', async () => {
+  const sized = variant('v1', 'p1', { barcode: 'ABC', options: size('10') });
+  const plain = variant('v1', 'p1', { barcode: 'ABC', options: [] });
+  expect((await lookupCopies(sized, plain)).map(getScanMatchLabel)).toEqual(['Ring · 10 · ABC']);
+});
+
+it('stops before selection if matching records disagree on the size', async () => {
+  const first = variant('v1', 'p1', { barcode: 'ABC', options: size('10') });
+  const second = variant('v1', 'p1', { barcode: 'ABC', options: size('12') });
+  await expect(lookupCopies(first, second)).rejects.toThrow('conflicting variant details');
+});
+
+it('rejects a different product title for the same variant', async () => {
+  const scanned = variant('v1', 'p1', { barcode: 'ABC' });
+  await expect(lookupCopies(scanned, scanned, 'Bracelet')).rejects.toThrow('conflicting variant details');
+});
+
+it('rejects conflicting SKUs from barcode and typed product search', async () => {
+  await expect(
+    findCatalogVariants(
+      { ...exactLookup, source: 'text' },
+      async ({ q }) => ({
+        products: [product('p1', [variant('v1', 'p1', { barcode: 'ABC', sku: q ? 'other' : 'original' })])],
+        count: 1,
+      }),
+      emptyVariants,
+    ),
+  ).rejects.toThrow('conflicting variant details');
+});
+
+it('rejects a variant nested under the wrong product', async () => {
+  const wrong = variant('v1', 'p2', { barcode: 'ABC' });
+  await expect(
+    findCatalogVariants(exactLookup, async () => ({ products: [product('p1', [wrong])], count: 1 }), emptyVariants),
+  ).rejects.toThrow('conflicting variant details');
+});
