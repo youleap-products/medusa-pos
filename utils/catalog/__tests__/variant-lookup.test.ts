@@ -111,3 +111,49 @@ it('fails closed when a later page is missing', async () => {
     ),
   ).rejects.toThrow('catalog returned incomplete results');
 });
+
+it('does not mistake a repeated product page for a single exact match', async () => {
+  const repeated = product('p1', [variant('v1', 'p1', { barcode: 'ABC' })]);
+  await expect(
+    findCatalogVariants(exactLookup, async () => ({ products: [repeated], count: 2 }), emptyVariants),
+  ).rejects.toThrow('catalog returned incomplete results');
+});
+
+it('rejects a variant count that changes on a later page', async () => {
+  await expect(
+    findCatalogVariants(exactLookup, emptyProducts, async ({ offset }) => ({
+      variants: [variant(offset === 0 ? 'v1' : 'v2', 'p1', { sku: 'ABC' })],
+      count: offset === 0 ? 3 : 2,
+    })),
+  ).rejects.toThrow('catalog changed during search');
+});
+
+it('rejects an unexpected parent in the sales channel response', async () => {
+  await expect(
+    findCatalogVariants(
+      exactLookup,
+      async ({ id }) => (id ? { products: [product('other', [])], count: 1 } : emptyProducts()),
+      async () => ({ variants: [variant('v1', 'p1', { sku: 'ABC' })], count: 1 }),
+    ),
+  ).rejects.toThrow('catalog returned an unexpected product');
+});
+
+it('refuses multiple camera codes before contacting the catalog', async () => {
+  const products = jest.fn(emptyProducts);
+  const variants = jest.fn(emptyVariants);
+  for (const input of ['ABC\nDEF', 'ABC\rDEF', 'ABC\tDEF']) {
+    await expect(findCatalogVariants({ ...exactLookup, input }, products, variants)).rejects.toThrow('Scan one code');
+  }
+  expect(products).not.toHaveBeenCalled();
+  expect(variants).not.toHaveBeenCalled();
+});
+
+it('accepts a single camera code with a trailing scanner terminator', async () => {
+  const scanned = variant('v1', 'p1', { barcode: 'ABC' });
+  const matches = await findCatalogVariants(
+    { ...exactLookup, input: 'ABC\r\n' },
+    async () => ({ products: [product('p1', [scanned])], count: 1 }),
+    emptyVariants,
+  );
+  expect(getInitialScanSelection(matches)).toBe('v1');
+});

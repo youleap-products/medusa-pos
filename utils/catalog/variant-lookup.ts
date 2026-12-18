@@ -21,12 +21,30 @@ const MAX_PAGES = 10;
 type ProductPage = { products: AdminProduct[]; count: number };
 type VariantPage = { variants: AdminProductVariant[]; count: number };
 
-async function readPages<T>(loadPage: (offset: number) => Promise<{ items: T[]; count: number }>): Promise<T[]> {
+async function readPages<T extends { id: string }>(
+  loadPage: (offset: number) => Promise<{ items: T[]; count: number }>,
+): Promise<T[]> {
   const results: T[] = [];
+  const seen = new Set<string>();
+  let expectedCount: number | undefined;
   for (let page = 0; page < MAX_PAGES; page++) {
     const { items, count } = await loadPage(results.length);
+    if (
+      !Number.isSafeInteger(count) ||
+      count < results.length + items.length ||
+      (expectedCount !== undefined && count !== expectedCount)
+    ) {
+      throw new CatalogLookupError('The catalog changed during search. Try the search again.');
+    }
+    expectedCount = count;
+    for (const item of items) {
+      if (!item.id || seen.has(item.id)) {
+        throw new CatalogLookupError('The catalog returned incomplete results. Try the search again.');
+      }
+      seen.add(item.id);
+    }
     results.push(...items);
-    if (results.length >= count) {
+    if (results.length === count) {
       return results;
     }
     if (!items.length) {
@@ -48,6 +66,9 @@ export async function findCatalogVariants(
   listVariants: (query: AdminProductVariantParams) => Promise<VariantPage>,
 ): Promise<VariantMatch[]> {
   const input = lookup.input.trim();
+  if (lookup.source === 'camera' && /[\r\n\t]/.test(input)) {
+    throw new CatalogLookupError('Scan one code at a time. Try the scan again.');
+  }
   const term = normalize(input);
   if (!term) {
     return [];
@@ -99,8 +120,12 @@ export async function findCatalogVariants(
   const parentIds = [...new Set(codeCandidates.flatMap((variant) => (variant.product_id ? [variant.product_id] : [])))];
   const scopedProductsById = new Map<string, Pick<AdminProduct, 'id' | 'title'>>();
   for (let start = 0; start < parentIds.length; start += PAGE_SIZE) {
-    const scopedProducts = await loadProducts({ id: parentIds.slice(start, start + PAGE_SIZE), fields: 'id,title' });
+    const batch = parentIds.slice(start, start + PAGE_SIZE);
+    const scopedProducts = await loadProducts({ id: batch, fields: 'id,title' });
     for (const product of scopedProducts) {
+      if (!batch.includes(product.id)) {
+        throw new CatalogLookupError('The catalog returned an unexpected product. Try the search again.');
+      }
       scopedProductsById.set(product.id, product);
     }
   }
