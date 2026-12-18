@@ -217,3 +217,38 @@ it('rejects a variant nested under the wrong product', async () => {
     findCatalogVariants(exactLookup, async () => ({ products: [product('p1', [wrong])], count: 1 }), emptyVariants),
   ).rejects.toThrow('conflicting variant details');
 });
+
+it('stops if a second matching code has no parent to verify against the register channel', async () => {
+  const scanned = variant('v1', 'p1', { barcode: 'ABC' });
+  const missingParent = variant('v2', '', { barcode: 'ABC' });
+  await expect(lookupCopies(scanned, missingParent)).rejects.toThrow('catalog returned incomplete results');
+});
+
+it('rejects a changed parent even when the new product is outside the register channel', async () => {
+  const scanned = variant('v1', 'p1', { barcode: 'ABC' });
+  const moved = variant('v1', 'p2', { barcode: 'ABC' });
+  await expect(
+    findCatalogVariants(
+      exactLookup,
+      async ({ id }) => (id ? emptyProducts() : { products: [product('p1', [scanned])], count: 1 }),
+      async () => ({ variants: [moved], count: 1 }),
+    ),
+  ).rejects.toThrow('conflicting variant details');
+});
+
+it('rejects a previously scoped match if its parent disappears from the register channel', async () => {
+  const scanned = variant('v1', 'p1', { barcode: 'ABC' });
+  await expect(
+    findCatalogVariants(
+      exactLookup,
+      async ({ id }) => (id ? emptyProducts() : { products: [product('p1', [scanned])], count: 1 }),
+      async () => ({ variants: [scanned], count: 1 }),
+    ),
+  ).rejects.toThrow('conflicting variant details');
+});
+
+it('detects a changed barcode even when the new value no longer matches the search', async () => {
+  const scanned = variant('v1', 'p1', { barcode: 'ABC' });
+  const changed = variant('v1', 'p1', { barcode: 'DEF' });
+  await expect(lookupCopies(scanned, changed)).rejects.toThrow('conflicting variant details');
+});

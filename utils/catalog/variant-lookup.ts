@@ -157,8 +157,22 @@ export async function findCatalogVariants(
     }
   }
 
-  const codeCandidates = matchingVariants.filter((variant) => getCodes(variant).some((code) => code.startsWith(term)));
-  const parentIds = [...new Set(codeCandidates.flatMap((variant) => (variant.product_id ? [variant.product_id] : [])))];
+  // Keep copies of exact matches for consistency checks even if their code has changed.
+  const codeCandidates = matchingVariants.filter(
+    (variant) => matches.has(variant.id) || getCodes(variant).some((code) => code.startsWith(term)),
+  );
+  const parents = new Set<string>();
+  for (const variant of codeCandidates) {
+    if (!variant.product_id?.trim()) {
+      throw new CatalogLookupError('The catalog returned incomplete results. Try the search again.');
+    }
+    const prior = matches.get(variant.id);
+    if (prior && prior.product.id !== variant.product_id) {
+      inconsistentVariant();
+    }
+    parents.add(variant.product_id);
+  }
+  const parentIds = [...parents];
   const scopedProductsById = new Map<string, Pick<AdminProduct, 'id' | 'title'>>();
   for (let start = 0; start < parentIds.length; start += PAGE_SIZE) {
     const batch = parentIds.slice(start, start + PAGE_SIZE);
@@ -174,6 +188,9 @@ export async function findCatalogVariants(
     const product = variant.product_id ? scopedProductsById.get(variant.product_id) : undefined;
     if (product) {
       addMatch(product, variant);
+    } else if (matches.has(variant.id)) {
+      // The product was in the channel during barcode search, but is no longer returned.
+      inconsistentVariant();
     }
   }
 
