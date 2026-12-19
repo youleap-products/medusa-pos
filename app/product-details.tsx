@@ -1,4 +1,5 @@
 import { useAddToDraftOrder } from '@/api/hooks/draft-orders';
+import { useLocationStock } from '@/api/hooks/location-stock';
 import { useProduct } from '@/api/hooks/products';
 import { ProductDetailsSkeleton } from '@/components/skeletons/ProductDetailsSkeleton';
 import { BottomSheet } from '@/components/ui/BottomSheet';
@@ -7,7 +8,14 @@ import { OptionPicker } from '@/components/ui/OptionPicker';
 import { QuantityPicker } from '@/components/ui/QuantityPicker';
 import { Text } from '@/components/ui/Text';
 import { useSettings } from '@/contexts/settings';
+import {
+  getLocationStockDisplay,
+  getStockLocation,
+  isCurrentStockProduct,
+  resolveStockVariant,
+} from '@/utils/inventory/location-stock';
 import { AdminProductImage } from '@medusajs/types';
+import { useIsRestoring } from '@tanstack/react-query';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import * as React from 'react';
 import { Image, ScrollView, View } from 'react-native';
@@ -102,6 +110,28 @@ const ProductDetails: React.FC<{ animateOut: (callback?: () => void) => void }> 
   }>();
   const { productId, productName } = params;
   const productQuery = useProduct(productId);
+  const product = productQuery.data?.product;
+  const selectedVariant = product?.variants?.find((variant) => {
+    return Object.entries(selectedOptions).every(([optionId, value]) =>
+      variant.options?.some((option) => option.option_id === optionId && option.value === value),
+    );
+  });
+  const isRestoring = useIsRestoring();
+  const stockSelection = isCurrentStockProduct(productQuery, productId, isRestoring)
+    ? resolveStockVariant(product?.options ?? [], product?.variants ?? [], selectedOptions)
+    : ({ status: 'unconfirmed' } as const);
+  const stockLocation = getStockLocation(settings, isRestoring);
+  const locationStock = useLocationStock(
+    productId,
+    stockSelection.status === 'matched' ? stockSelection.variantId : undefined,
+    stockLocation?.id,
+  );
+  const stockDisplay =
+    isRestoring || settings.isFetching || productQuery.isFetching
+      ? ({ status: 'checking' } as const)
+      : stockSelection.status === 'matched' && stockLocation
+        ? getLocationStockDisplay(locationStock, isRestoring, quantity)
+        : ({ status: 'unconfirmed' } as const);
   const addToDraftOrder = useAddToDraftOrder({
     onError: (error) => {
       console.error('Error adding items to draft order:', error);
@@ -148,12 +178,6 @@ const ProductDetails: React.FC<{ animateOut: (callback?: () => void) => void }> 
       </View>
     );
   }
-
-  const selectedVariant = productQuery.data?.product.variants?.find((variant) => {
-    return Object.entries(selectedOptions).every(([optionId, value]) =>
-      variant.options?.some((option) => option.option_id === optionId && option.value === value),
-    );
-  });
 
   const currencyCode = settings.data?.region?.currency_code || 'eur';
   const price = selectedVariant?.prices?.find((price) => price.currency_code === currencyCode);
@@ -258,6 +282,24 @@ const ProductDetails: React.FC<{ animateOut: (callback?: () => void) => void }> 
               sizes={['XS', 'S', 'M', 'L', 'XL']}
               className="mb-4"
             /> */}
+
+          {stockSelection.status !== 'incomplete' && (
+            <View className="mb-4 rounded-xl border border-gray-200 p-3">
+              <Text accessibilityLiveRegion="polite">
+                {stockDisplay.status === 'checking'
+                  ? 'Checking stock at the register location…'
+                  : stockDisplay.status === 'reported'
+                    ? `Medusa reports ${stockDisplay.units} ${stockDisplay.units === 1 ? 'unit' : 'units'} at ${stockLocation?.name || 'the register location'}.`
+                    : 'Stock at the register location could not be confirmed.'}
+              </Text>
+              {stockDisplay.status === 'reported' && stockDisplay.exceedsStock && (
+                <Text accessibilityLiveRegion="polite" className="text-sm text-error-500">
+                  You selected more than the reported stock. Review the quantity before adding to cart.
+                </Text>
+              )}
+              <Text className="text-sm text-gray-500">Pickup availability is unconfirmed.</Text>
+            </View>
+          )}
 
           {/* Quantity and Add to Cart - moved to second column on tablet */}
           <View className="flex-row items-center gap-4">

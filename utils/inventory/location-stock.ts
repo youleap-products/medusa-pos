@@ -1,0 +1,198 @@
+import type { AdminInventoryLevel, AdminProductVariant } from '@medusajs/types';
+import type { UseQueryResult } from '@tanstack/react-query';
+
+export type LocationStock = { status: 'reported'; units: number } | { status: 'unconfirmed' };
+
+type StockQuery<T> = Pick<
+  UseQueryResult<T>,
+  'isFetchedAfterMount' | 'isFetching' | 'isPaused' | 'isSuccess' | 'data'
+>;
+
+function isCurrentStockQuery(query: StockQuery<unknown>, isRestoring: boolean) {
+  return !isRestoring && query.isFetchedAfterMount && !query.isFetching && !query.isPaused && query.isSuccess;
+}
+
+function isStockId(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && value.trim() === value;
+}
+
+// A cached product can map the same choices to a variant that has since changed.
+export function isCurrentStockProduct(
+  query: StockQuery<{ product: { id: string } }>,
+  productId: string,
+  isRestoring: boolean,
+) {
+  return (
+    isCurrentStockQuery(query, isRestoring) &&
+    isStockId(productId) &&
+    query.data?.product?.id === productId
+  );
+}
+
+type RegisterSettings = {
+  configured_stock_location_id?: string | null;
+  stock_location?: { id: string; name: string } | null;
+} | null;
+
+export function getStockLocation(settings: StockQuery<RegisterSettings>, isRestoring: boolean) {
+  // A fresh inventory response for a cached register location can still describe the wrong branch.
+  if (!isCurrentStockQuery(settings, isRestoring)) {
+    return undefined;
+  }
+
+  const configuredId = settings.data?.configured_stock_location_id;
+  const location = settings.data?.stock_location;
+  if (!isStockId(configuredId)) {
+    return undefined;
+  }
+
+  return location?.id === configuredId ? location : undefined;
+}
+
+type LocationStockDisplay =
+  | { status: 'checking' }
+  | { status: 'unconfirmed' }
+  | { status: 'reported'; units: number; exceedsStock: boolean };
+
+export function getLocationStockDisplay(
+  query: StockQuery<LocationStock>,
+  isRestoring: boolean,
+  quantity: number,
+): LocationStockDisplay {
+  if (isRestoring || query.isFetching) {
+    return { status: 'checking' };
+  }
+
+  if (isCurrentStockQuery(query, isRestoring) && query.data?.status === 'reported') {
+    return { ...query.data, exceedsStock: quantity > query.data.units };
+  }
+
+  return unconfirmed;
+}
+
+type StockVariantSelection =
+  | { status: 'incomplete' }
+  | { status: 'unconfirmed' }
+  | { status: 'matched'; variantId: string };
+
+type StockVariantOption = { option_id?: string | null; value: string };
+
+export function resolveStockVariant(
+  options: readonly { id: string }[],
+  variants: readonly { id: string; options?: StockVariantOption[] | null }[],
+  selection: Record<string, string>,
+): StockVariantSelection {
+  if (!options.every((option) => selection[option.id] !== undefined)) {
+    return { status: 'incomplete' };
+  }
+
+  if (
+    Object.keys(selection).length !== options.length ||
+    new Set(options.map((option) => option.id)).size !== options.length
+  ) {
+    return { status: 'unconfirmed' };
+  }
+
+  const [match, secondMatch] = variants.filter((variant) =>
+    options.every((option) =>
+      variant.options?.some(
+        (candidate) => candidate.option_id === option.id && candidate.value === selection[option.id],
+      ),
+    ),
+  );
+  return match &&
+    isStockId(match.id) &&
+    !secondMatch &&
+    (match.options?.length ?? 0) === options.length &&
+    !variants.some((variant) => variant !== match && variant.id === match.id)
+    ? { status: 'matched', variantId: match.id }
+    : { status: 'unconfirmed' };
+}
+
+type InventoryVariant = Pick<AdminProductVariant, 'id' | 'product_id' | 'manage_inventory' | 'inventory_items'>;
+type LocationLevel = Pick<AdminInventoryLevel, 'inventory_item_id' | 'location_id' | 'available_quantity'>;
+
+const unconfirmed = { status: 'unconfirmed' } as const;
+
+// Scale the decimal values before dividing. Binary division can round a complete unit down (0.3 / 0.1).
+function decimalParts(value: number) {
+  const [mantissa, exponent = '0'] = value.toString().split('e');
+  const [whole, fraction = ''] = mantissa.split('.');
+  return { digits: whole + fraction, scale: fraction.length - Number(exponent) };
+}
+
+function completeUnits(available: number, required: number): number | null {
+  const stock = decimalParts(Math.max(0, available));
+  const component = decimalParts(required);
+  const scale = Math.max(0, stock.scale, component.scale);
+  const stockUnits = Number(stock.digits + '0'.repeat(scale - stock.scale));
+  const componentUnits = Number(component.digits + '0'.repeat(scale - component.scale));
+  if (!Number.isSafeInteger(stockUnits) || !Number.isSafeInteger(componentUnits)) {
+    return null;
+  }
+
+  return Math.floor(stockUnits / componentUnits);
+}
+
+export async function readMedusaLocationStock(
+  productId: string,
+  variantId: string,
+  locationId: string,
+  listVariants: (variantId: string) => Promise<InventoryVariant[]>,
+  listLevels: (inventoryItemId: string, locationId: string) => Promise<LocationLevel[]>,
+): Promise<LocationStock> {
+  if (!isStockId(productId) || !isStockId(variantId) || !isStockId(locationId)) {
+    return unconfirmed;
+  }
+
+  const [variant, ...otherVariants] = await listVariants(variantId);
+  const items = variant?.inventory_items;
+  if (
+    otherVariants.length ||
+    variant?.id !== variantId ||
+    variant.product_id !== productId ||
+    variant.manage_inventory !== true ||
+    !Array.isArray(items) ||
+    !items.length
+  ) {
+    return unconfirmed;
+  }
+
+  const requirements = new Map<string, number>();
+  for (const item of items) {
+    const quantity = item?.required_quantity;
+    if (
+      !isStockId(item?.inventory_item_id) ||
+      item.variant_id !== variantId ||
+      typeof quantity !== 'number' ||
+      !Number.isFinite(quantity) ||
+      quantity <= 0 ||
+      requirements.has(item.inventory_item_id)
+    ) {
+      return unconfirmed;
+    }
+    requirements.set(item.inventory_item_id, quantity);
+  }
+
+  const units = await Promise.all(
+    Array.from(requirements, async ([inventoryItemId, quantity]) => {
+      const [level, ...otherLevels] = await listLevels(inventoryItemId, locationId);
+      if (
+        otherLevels.length ||
+        level?.location_id !== locationId ||
+        level.inventory_item_id !== inventoryItemId ||
+        typeof level.available_quantity !== 'number' ||
+        !Number.isFinite(level.available_quantity)
+      ) {
+        return null;
+      }
+
+      return completeUnits(level.available_quantity, quantity);
+    }),
+  );
+
+  const confirmedUnits = units.filter((available): available is number => available !== null);
+  return confirmedUnits.length === units.length
+    ? { status: 'reported', units: Math.min(...confirmedUnits) }
+    : unconfirmed;
+}
