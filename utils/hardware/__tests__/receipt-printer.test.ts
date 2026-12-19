@@ -18,6 +18,18 @@ const receipt = {
   tenders: [],
 };
 
+function mockPrinter(commitPrinterBuffer: () => void) {
+  jest.mocked(getSunmiService).mockReturnValue({
+    printerInit: jest.fn(),
+    setAlignment: jest.fn(),
+    setFontSize: jest.fn(),
+    setFontWeight: jest.fn(),
+    printerText: jest.fn(),
+    lineWrap: jest.fn(),
+    commitPrinterBuffer,
+  });
+}
+
 describe('receipt printer diagnostics', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -42,19 +54,31 @@ describe('receipt printer diagnostics', () => {
   it('dispatches the hardware test even when sale printing is disabled', async () => {
     jest.mocked(isHardwareEnabled).mockReturnValue(false);
     const commitPrinterBuffer = jest.fn();
-    jest.mocked(getSunmiService).mockReturnValue({
-      printerInit: jest.fn(),
-      setAlignment: jest.fn(),
-      setFontSize: jest.fn(),
-      setFontWeight: jest.fn(),
-      printerText: jest.fn(),
-      lineWrap: jest.fn(),
-      commitPrinterBuffer,
-    });
+    mockPrinter(commitPrinterBuffer);
 
     await hardwareService.printReceipt(receipt);
     expect(commitPrinterBuffer).not.toHaveBeenCalled();
     await hardwareService.testPrinter();
+    expect(commitPrinterBuffer).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a failed buffer commit without resending the diagnostic', async () => {
+    const commitPrinterBuffer = jest.fn(() => {
+      throw new Error('unknown print outcome');
+    });
+    mockPrinter(commitPrinterBuffer);
+
+    await expect(hardwareService.testPrinter()).rejects.toThrow('Could not send the receipt to the Sunmi printer.');
+    expect(commitPrinterBuffer).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not retry or reject optional sale printing after a failed buffer commit', async () => {
+    const commitPrinterBuffer = jest.fn(() => {
+      throw new Error('unknown print outcome');
+    });
+    mockPrinter(commitPrinterBuffer);
+
+    await expect(hardwareService.printReceipt(receipt)).resolves.toBeUndefined();
     expect(commitPrinterBuffer).toHaveBeenCalledTimes(1);
   });
 
