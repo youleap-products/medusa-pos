@@ -62,6 +62,41 @@ describe('receipt printer diagnostics', () => {
     expect(commitPrinterBuffer).toHaveBeenCalledTimes(1);
   });
 
+  it('sends one test for overlapping requests and allows a later manual test', async () => {
+    const commitPrinterBuffer = jest.fn();
+    mockPrinter(commitPrinterBuffer);
+
+    await Promise.all([hardwareService.testPrinter(), hardwareService.testPrinter()]);
+    expect(commitPrinterBuffer).toHaveBeenCalledTimes(1);
+    await hardwareService.testPrinter();
+    expect(commitPrinterBuffer).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps sale printing separate from an in-flight test', async () => {
+    const commitPrinterBuffer = jest.fn();
+    mockPrinter(commitPrinterBuffer);
+
+    await Promise.all([hardwareService.testPrinter(), hardwareService.printReceipt(receipt)]);
+    expect(commitPrinterBuffer).toHaveBeenCalledTimes(2);
+  });
+
+  it('shares an uncertain outcome until a new test is explicitly requested', async () => {
+    const commitPrinterBuffer = jest.fn().mockImplementationOnce(() => {
+      throw new Error('unknown print outcome');
+    });
+    mockPrinter(commitPrinterBuffer);
+
+    const first = hardwareService.testPrinter();
+    const second = hardwareService.testPrinter();
+    await Promise.all([
+      expect(first).rejects.toThrow('Print status unknown'),
+      expect(second).rejects.toThrow('Print status unknown'),
+    ]);
+    expect(commitPrinterBuffer).toHaveBeenCalledTimes(1);
+    await hardwareService.testPrinter();
+    expect(commitPrinterBuffer).toHaveBeenCalledTimes(2);
+  });
+
   it('does not commit an incomplete diagnostic if formatting fails', async () => {
     const commitPrinterBuffer = jest.fn();
     const lineWrap = jest.fn(() => {

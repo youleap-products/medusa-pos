@@ -25,6 +25,7 @@ function resolveProviderKey(): HardwareProviderKey {
 class HardwareService {
   private printer: Printer;
   private cashDrawer: CashDrawer;
+  private pendingPrinterTest?: Promise<void>;
 
   constructor() {
     const key = resolveProviderKey();
@@ -72,6 +73,8 @@ class HardwareService {
    * sample data. Ignores the enable flag (same reason as `testCashDrawer`).
    */
   testPrinter(): Promise<void> {
+    if (this.pendingPrinterTest) return this.pendingPrinterTest;
+
     const sample: ReceiptData = {
       orderNumber: 'TEST',
       items: [
@@ -84,7 +87,12 @@ class HardwareService {
       currencyCode: 'ils',
       tenders: [{ method: 'cash', amount: 100 }],
     };
-    return this.printer.printReceipt(sample);
+    // Two presses before the button disables must share one diagnostic,
+    // including an uncertain dispatch result. Real sales stay independent.
+    this.pendingPrinterTest = this.printer.printReceipt(sample).finally(() => {
+      this.pendingPrinterTest = undefined;
+    });
+    return this.pendingPrinterTest;
   }
 }
 
