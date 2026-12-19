@@ -122,6 +122,7 @@ const ProductDetails: React.FC<{ animateOut: (callback?: () => void) => void }> 
     : ({ status: 'unconfirmed' } as const);
   const stockLocation = getStockLocation(settings, isRestoring);
   const locationStock = useLocationStock(
+    productId,
     stockSelection.status === 'matched' ? stockSelection.variantId : undefined,
     stockLocation?.id,
   );

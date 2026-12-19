@@ -6,6 +6,7 @@ import {
   resolveStockVariant,
 } from '../location-stock';
 
+const productId = 'prod_selected';
 const locationId = 'sl_selected';
 const variantId = 'variant_sample';
 
@@ -18,6 +19,7 @@ const itemLink = (id: string, requiredQuantity: number) => ({
 
 const variant = {
   id: variantId,
+  product_id: productId,
   manage_inventory: true,
   inventory_items: [itemLink('item_a', 2), itemLink('item_b', 1)],
 };
@@ -32,10 +34,9 @@ describe('Medusa stock for a register location', () => {
   it('uses the limiting inventory component after accounting for units per variant', async () => {
     const listLevels = jest.fn(async (id: string) => [level(id, id === 'item_a' ? 7 : 10)]);
 
-    await expect(readMedusaLocationStock(variantId, locationId, async () => [variant], listLevels)).resolves.toEqual({
-      status: 'reported',
-      units: 3,
-    });
+    await expect(
+      readMedusaLocationStock(productId, variantId, locationId, async () => [variant], listLevels),
+    ).resolves.toEqual({ status: 'reported', units: 3 });
     expect(listLevels.mock.calls).toEqual([
       ['item_a', locationId],
       ['item_b', locationId],
@@ -52,6 +53,7 @@ describe('Medusa stock for a register location', () => {
     const singleComponent = { ...variant, inventory_items: [itemLink('item_a', required)] };
     await expect(
       readMedusaLocationStock(
+        productId,
         variantId,
         locationId,
         async () => [singleComponent],
@@ -64,6 +66,7 @@ describe('Medusa stock for a register location', () => {
     const singleComponent = { ...variant, inventory_items: [itemLink('item_a', 1.1)] };
     await expect(
       readMedusaLocationStock(
+        productId,
         variantId,
         locationId,
         async () => [singleComponent],
@@ -75,6 +78,7 @@ describe('Medusa stock for a register location', () => {
   it('reports zero only when returned levels establish no units can be assembled', async () => {
     await expect(
       readMedusaLocationStock(
+        productId,
         variantId,
         locationId,
         async () => [variant],
@@ -88,6 +92,7 @@ describe('Medusa stock for a register location', () => {
     async (...fixture) => {
       await expect(
         readMedusaLocationStock(
+          productId,
           variantId,
           locationId,
           async () => [variant],
@@ -97,12 +102,25 @@ describe('Medusa stock for a register location', () => {
     },
   );
 
+  it.each(['prod_other', null, undefined, ''])(
+    'does not request stock levels when the variant product is incorrect or missing (%j)',
+    async (returnedProductId) => {
+      const response = JSON.parse(JSON.stringify({ ...variant, product_id: returnedProductId }));
+      const listLevels = jest.fn(async (id: string) => [level(id, 8)]);
+
+      await expect(
+        readMedusaLocationStock(productId, variantId, locationId, async () => [response], listLevels),
+      ).resolves.toEqual({ status: 'unconfirmed' });
+      expect(listLevels).not.toHaveBeenCalled();
+    },
+  );
+
   it('requires an explicit boolean from Medusa before reporting managed stock', async () => {
     const malformedVariant = JSON.parse(JSON.stringify({ ...variant, manage_inventory: 'false' }));
     const listLevels = jest.fn(async (id: string) => [level(id, 10)]);
 
     await expect(
-      readMedusaLocationStock(variantId, locationId, async () => [malformedVariant], listLevels),
+      readMedusaLocationStock(productId, variantId, locationId, async () => [malformedVariant], listLevels),
     ).resolves.toEqual({ status: 'unconfirmed' });
     expect(listLevels).not.toHaveBeenCalled();
   });
@@ -111,14 +129,19 @@ describe('Medusa stock for a register location', () => {
     const listLevels = jest.fn();
 
     await expect(
-      readMedusaLocationStock(variantId, locationId, async () => [{ ...variant, manage_inventory: false }], listLevels),
+      readMedusaLocationStock(
+        productId,
+        variantId,
+        locationId,
+        async () => [{ ...variant, manage_inventory: false }],
+        listLevels,
+      ),
     ).resolves.toEqual({ status: 'unconfirmed' });
     expect(listLevels).not.toHaveBeenCalled();
   });
 });
 
 describe('product used to select a stock variant', () => {
-  const productId = 'prod_selected';
   const query = {
     isFetchedAfterMount: true,
     isFetching: false,

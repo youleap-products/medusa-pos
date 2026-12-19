@@ -106,7 +106,7 @@ export function resolveStockVariant(
     : { status: 'unconfirmed' };
 }
 
-type InventoryVariant = Pick<AdminProductVariant, 'id' | 'manage_inventory' | 'inventory_items'>;
+type InventoryVariant = Pick<AdminProductVariant, 'id' | 'product_id' | 'manage_inventory' | 'inventory_items'>;
 type LocationLevel = Pick<AdminInventoryLevel, 'inventory_item_id' | 'location_id' | 'available_quantity'>;
 
 const unconfirmed = { status: 'unconfirmed' } as const;
@@ -132,6 +132,7 @@ function completeUnits(available: number, required: number): number | null {
 }
 
 export async function readMedusaLocationStock(
+  productId: string,
   variantId: string,
   locationId: string,
   listVariants: (variantId: string) => Promise<InventoryVariant[]>,
@@ -139,7 +140,13 @@ export async function readMedusaLocationStock(
 ): Promise<LocationStock> {
   const [variant, ...otherVariants] = await listVariants(variantId);
   const items = variant?.inventory_items;
-  if (otherVariants.length || variant?.id !== variantId || variant.manage_inventory !== true || !items?.length) {
+  if (
+    otherVariants.length ||
+    variant?.id !== variantId ||
+    variant.product_id !== productId ||
+    variant.manage_inventory !== true ||
+    !items?.length
+  ) {
     return unconfirmed;
   }
 

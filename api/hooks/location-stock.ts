@@ -2,27 +2,28 @@ import { useAuthenticated, useMedusaSdk } from '@/contexts/auth';
 import { readMedusaLocationStock } from '@/utils/inventory/location-stock';
 import { useQuery } from '@tanstack/react-query';
 
-export function useLocationStock(variantId?: string, locationId?: string) {
+export function useLocationStock(productId: string, variantId?: string, locationId?: string) {
   const sdk = useMedusaSdk();
   const { medusaUrl, user } = useAuthenticated();
 
   return useQuery({
-    queryKey: ['location-stock', medusaUrl, user.id, variantId, locationId],
-    enabled: !!variantId && !!locationId,
+    queryKey: ['location-stock', medusaUrl, user.id, productId, variantId, locationId],
+    enabled: !!productId && !!variantId && !!locationId,
     retry: false,
     queryFn: async () => {
-      if (!variantId || !locationId) {
+      if (!productId || !variantId || !locationId) {
         return { status: 'unconfirmed' } as const;
       }
 
       return readMedusaLocationStock(
+        productId,
         variantId,
         locationId,
         async (id) => {
           const { variants, count } = await sdk.admin.productVariant.list({
             id,
             fields:
-              'id,manage_inventory,inventory_items.variant_id,inventory_items.inventory_item_id,inventory_items.required_quantity',
+              'id,product_id,manage_inventory,inventory_items.variant_id,inventory_items.inventory_item_id,inventory_items.required_quantity',
             limit: 2,
           });
           return count === 1 ? variants : [];
