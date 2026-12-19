@@ -208,8 +208,16 @@ export async function findCatalogVariants(
   // A barcode query can return only a sibling of the scanned variant.
   // Require an exact match for each returned product after the channel check.
   const results = [...matches.values()];
-  const exactProductIds = new Set(results.filter((match) => match.exactCode).map((match) => match.product.id));
-  if (codeProducts.some((product) => !exactProductIds.has(product.id))) {
+  // The filter above queries barcode, EAN and UPC only. A sibling's SKU can
+  // match the input without accounting for the barcode that returned this product.
+  const barcodeProductIds = new Set(
+    results
+      .filter(({ variant }) =>
+        [variant.barcode, variant.ean, variant.upc].some((code) => code && normalize(code) === term),
+      )
+      .map(({ product }) => product.id),
+  );
+  if (codeProducts.some((product) => !barcodeProductIds.has(product.id))) {
     throw new CatalogLookupError('The catalog returned incomplete results. Try the search again.');
   }
   return results;

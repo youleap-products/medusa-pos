@@ -446,3 +446,35 @@ it('offers both products when the scoped lookup recovers a barcode missing among
   expect(matches.map((match) => match.variant.id)).toEqual(['v1', 'v3']);
   expect(getInitialScanSelection(matches)).toBeNull();
 });
+
+it('does not preselect a sibling SKU when the barcode that matched the product is missing', async () => {
+  const sibling = variant('v1', 'p1', { sku: 'ABC', barcode: 'DEF' });
+  await expect(
+    findCatalogVariants(exactLookup, async () => ({ products: [product('p1', [sibling])], count: 1 }), emptyVariants),
+  ).rejects.toThrow('catalog returned incomplete results');
+});
+
+it('does not let a scoped exact SKU stand in for a missing barcode during text search', async () => {
+  const sibling = variant('v1', 'p1', { sku: 'ABC' });
+  await expect(
+    findCatalogVariants(
+      { ...exactLookup, source: 'text' },
+      async ({ q }) => (q ? emptyProducts() : { products: [product('p1', [])], count: 1 }),
+      async () => ({ variants: [sibling], count: 1 }),
+    ),
+  ).rejects.toThrow('catalog returned incomplete results');
+});
+
+it('requires a choice if a recovered EAN or UPC matches the SKU of another variant', async () => {
+  for (const code of [{ ean: 'ABC' }, { upc: 'ABC' }]) {
+    const sibling = variant('v1', 'p1', { sku: 'ABC' });
+    const recovered = variant('v2', 'p1', code);
+    const matches = await findCatalogVariants(
+      exactLookup,
+      async ({ id }) => ({ products: [product('p1', id ? [] : [sibling])], count: 1 }),
+      async () => ({ variants: [recovered], count: 1 }),
+    );
+    expect(matches.map((match) => match.variant.id)).toEqual(['v1', 'v2']);
+    expect(getInitialScanSelection(matches)).toBeNull();
+  }
+});
