@@ -157,12 +157,13 @@ export async function findCatalogVariants(
     }
   }
 
+  const matchesVariant = (variant: AdminProductVariant) =>
+    getCodes(variant).some((code) => code.startsWith(term)) ||
+    (lookup.source === 'text' && !!variant.title && normalize(variant.title).includes(term));
   // Keep copies of exact matches for consistency checks even if their code has changed.
-  const codeCandidates = matchingVariants.filter(
-    (variant) => matches.has(variant.id) || getCodes(variant).some((code) => code.startsWith(term)),
-  );
+  const candidates = matchingVariants.filter((variant) => matches.has(variant.id) || matchesVariant(variant));
   const parents = new Set<string>();
-  for (const variant of codeCandidates) {
+  for (const variant of candidates) {
     if (!variant.product_id?.trim()) {
       throw new CatalogLookupError('The catalog returned incomplete results. Try the search again.');
     }
@@ -184,7 +185,7 @@ export async function findCatalogVariants(
       scopedProductsById.set(product.id, product);
     }
   }
-  for (const variant of codeCandidates) {
+  for (const variant of candidates) {
     const product = variant.product_id ? scopedProductsById.get(variant.product_id) : undefined;
     if (product) {
       addMatch(product, variant);
@@ -197,8 +198,7 @@ export async function findCatalogVariants(
   for (const product of namedProducts) {
     const nameMatches = normalize(product.title).includes(term);
     for (const variant of product.variants ?? []) {
-      const variantNameMatches = !!variant.title && normalize(variant.title).includes(term);
-      if (nameMatches || variantNameMatches || getCodes(variant).some((code) => code.startsWith(term))) {
+      if (nameMatches || matchesVariant(variant)) {
         addMatch(product, variant);
       }
     }

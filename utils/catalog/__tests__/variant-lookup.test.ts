@@ -252,3 +252,43 @@ it('detects a changed barcode even when the new value no longer matches the sear
   const changed = variant('v1', 'p1', { barcode: 'DEF' });
   await expect(lookupCopies(scanned, changed)).rejects.toThrow('conflicting variant details');
 });
+
+it('includes a typed variant name returned only by variant search within the register channel', async () => {
+  const inChannel = variant('v1', 'p1', { title: 'Silver Band' });
+  const elsewhere = variant('v2', 'p2', { title: 'Silver Pendant' });
+  const matches = await findCatalogVariants(
+    { ...exactLookup, input: ' silver ', source: 'text' },
+    async ({ id, sales_channel_id }) => {
+      expect(sales_channel_id).toBe('channel_1');
+      return id ? { products: [product('p1', [], 'Ring')], count: 1 } : emptyProducts();
+    },
+    async () => ({ variants: [inChannel, elsewhere], count: 2 }),
+  );
+
+  expect(matches.map(getScanMatchLabel)).toEqual(['Ring · Silver Band']);
+  expect(getInitialScanSelection(matches)).toBeNull();
+});
+
+it('requires a choice when a typed SKU also matches another variant name', async () => {
+  const bySku = variant('v1', 'p1', { sku: 'ABC' });
+  const byName = variant('v2', 'p1', { title: 'ABC Edition' });
+  const matches = await findCatalogVariants(
+    { ...exactLookup, source: 'text' },
+    async ({ id }) => (id ? { products: [product('p1', [])], count: 1 } : emptyProducts()),
+    async () => ({ variants: [bySku, byName], count: 2 }),
+  );
+
+  expect(matches.map((match) => match.variant.id)).toEqual(['v1', 'v2']);
+  expect(getInitialScanSelection(matches)).toBeNull();
+});
+
+it('does not interpret a camera code as a variant name', async () => {
+  const byName = variant('v1', 'p1', { title: 'ABC Edition' });
+  const matches = await findCatalogVariants(
+    exactLookup,
+    async ({ id }) => (id ? { products: [product('p1', [])], count: 1 } : emptyProducts()),
+    async () => ({ variants: [byName], count: 1 }),
+  );
+
+  expect(matches).toEqual([]);
+});
