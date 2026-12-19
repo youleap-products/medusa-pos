@@ -8,7 +8,12 @@ import { OptionPicker } from '@/components/ui/OptionPicker';
 import { QuantityPicker } from '@/components/ui/QuantityPicker';
 import { Text } from '@/components/ui/Text';
 import { useSettings } from '@/contexts/settings';
-import { getLocationStockDisplay, getStockLocation, resolveStockVariant } from '@/utils/inventory/location-stock';
+import {
+  getLocationStockDisplay,
+  getStockLocation,
+  isCurrentStockProduct,
+  resolveStockVariant,
+} from '@/utils/inventory/location-stock';
 import { AdminProductImage } from '@medusajs/types';
 import { useIsRestoring } from '@tanstack/react-query';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
@@ -111,15 +116,17 @@ const ProductDetails: React.FC<{ animateOut: (callback?: () => void) => void }> 
       variant.options?.some((option) => option.option_id === optionId && option.value === value),
     );
   });
-  const stockSelection = resolveStockVariant(product?.options ?? [], product?.variants ?? [], selectedOptions);
   const isRestoring = useIsRestoring();
+  const stockSelection = isCurrentStockProduct(productQuery, productId, isRestoring)
+    ? resolveStockVariant(product?.options ?? [], product?.variants ?? [], selectedOptions)
+    : ({ status: 'unconfirmed' } as const);
   const stockLocation = getStockLocation(settings, isRestoring);
   const locationStock = useLocationStock(
     stockSelection.status === 'matched' ? stockSelection.variantId : undefined,
     stockLocation?.id,
   );
   const stockDisplay =
-    isRestoring || settings.isFetching
+    isRestoring || settings.isFetching || productQuery.isFetching
       ? ({ status: 'checking' } as const)
       : stockSelection.status === 'matched' && stockLocation
         ? getLocationStockDisplay(locationStock, isRestoring, quantity)

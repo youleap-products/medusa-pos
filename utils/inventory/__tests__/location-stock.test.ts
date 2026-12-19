@@ -1,6 +1,7 @@
 import {
   getLocationStockDisplay,
   getStockLocation,
+  isCurrentStockProduct,
   readMedusaLocationStock,
   resolveStockVariant,
 } from '../location-stock';
@@ -113,6 +114,39 @@ describe('Medusa stock for a register location', () => {
       readMedusaLocationStock(variantId, locationId, async () => [{ ...variant, manage_inventory: false }], listLevels),
     ).resolves.toEqual({ status: 'unconfirmed' });
     expect(listLevels).not.toHaveBeenCalled();
+  });
+});
+
+describe('product used to select a stock variant', () => {
+  const productId = 'prod_selected';
+  const query = {
+    isFetchedAfterMount: true,
+    isFetching: false,
+    isPaused: false,
+    isSuccess: true,
+    data: { product: { id: productId } },
+  };
+
+  it('requires the current product to match the product on screen', () => {
+    expect(isCurrentStockProduct(query, productId, false)).toBe(true);
+    expect(isCurrentStockProduct(query, 'prod_other', false)).toBe(false);
+    expect(isCurrentStockProduct({ ...query, data: undefined }, productId, false)).toBe(false);
+  });
+
+  it('does not use a product while restoring the cache', () => {
+    expect(isCurrentStockProduct(query, productId, true)).toBe(false);
+  });
+
+  it.each([{ isFetchedAfterMount: false }, { isFetching: true }, { isPaused: true }, { isSuccess: false }])(
+    'withholds a cached variant while the product read is unresolved (%j)',
+    (state) => {
+      expect(isCurrentStockProduct({ ...query, ...state }, productId, false)).toBe(false);
+    },
+  );
+
+  it.each(['', '   ', ' prod_selected '])('rejects malformed product IDs (%j)', (id) => {
+    const data = { product: { id } };
+    expect(isCurrentStockProduct({ ...query, data }, id, false)).toBe(false);
   });
 });
 

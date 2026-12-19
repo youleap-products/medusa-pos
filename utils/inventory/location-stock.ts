@@ -8,6 +8,25 @@ type StockQuery<T> = Pick<
   'isFetchedAfterMount' | 'isFetching' | 'isPaused' | 'isSuccess' | 'data'
 >;
 
+function isCurrentStockQuery(query: StockQuery<unknown>, isRestoring: boolean) {
+  return !isRestoring && query.isFetchedAfterMount && !query.isFetching && !query.isPaused && query.isSuccess;
+}
+
+// A cached product can map the same choices to a variant that has since changed.
+export function isCurrentStockProduct(
+  query: StockQuery<{ product: { id: string } }>,
+  productId: string,
+  isRestoring: boolean,
+) {
+  return (
+    isCurrentStockQuery(query, isRestoring) &&
+    typeof productId === 'string' &&
+    productId.length > 0 &&
+    productId.trim() === productId &&
+    query.data?.product?.id === productId
+  );
+}
+
 type RegisterSettings = {
   configured_stock_location_id?: string | null;
   stock_location?: { id: string; name: string } | null;
@@ -15,7 +34,7 @@ type RegisterSettings = {
 
 export function getStockLocation(settings: StockQuery<RegisterSettings>, isRestoring: boolean) {
   // A fresh inventory response for a cached register location can still describe the wrong branch.
-  if (isRestoring || !settings.isFetchedAfterMount || settings.isFetching || settings.isPaused || !settings.isSuccess) {
+  if (!isCurrentStockQuery(settings, isRestoring)) {
     return undefined;
   }
 
@@ -42,7 +61,7 @@ export function getLocationStockDisplay(
     return { status: 'checking' };
   }
 
-  if (query.isFetchedAfterMount && !query.isPaused && query.isSuccess && query.data?.status === 'reported') {
+  if (isCurrentStockQuery(query, isRestoring) && query.data?.status === 'reported') {
     return { ...query.data, exceedsStock: quantity > query.data.units };
   }
 
