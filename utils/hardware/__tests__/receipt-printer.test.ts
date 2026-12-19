@@ -55,6 +55,33 @@ describe('receipt printer diagnostics', () => {
     },
   );
 
+  it.each(['0'.repeat(16), 'Brand 0000 0000 0000 0000', 'Brand\nBAD', 'Brand\x1b@'])(
+    'omits unsafe brand text while keeping the amount and masked suffix (%#)',
+    async (cardName) => {
+      const commit = jest.fn();
+      const printer = mockPrinter(commit);
+      await hardwareService.printReceipt({
+        ...receipt,
+        tenders: [{ method: 'card', amount: 100, pan: '****1234', cardName }],
+      });
+
+      const output = printer.printerText.mock.calls.flat().join('');
+      expect(output).not.toContain(cardName);
+      expect(output).toContain('  Card: 1.00 ILS\n    ****1234\n');
+      expect(commit).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('keeps a Hebrew brand label alongside a masked suffix', async () => {
+    const printer = mockPrinter(jest.fn());
+    await hardwareService.printReceipt({
+      ...receipt,
+      tenders: [{ method: 'card', amount: 100, pan: '•••• 1234', cardName: 'כאל' }],
+    });
+    expect(printer.printerText).toHaveBeenCalledWith('    כאל\n');
+    expect(printer.printerText).toHaveBeenCalledWith('    ****1234\n');
+  });
+
   it('prints only the masked suffix when provided', async () => {
     const printer = mockPrinter(jest.fn());
     await hardwareService.printReceipt({

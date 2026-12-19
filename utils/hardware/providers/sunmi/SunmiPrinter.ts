@@ -77,7 +77,12 @@ export class SunmiPrinter implements Printer {
       const label = tender.method === 'cash' ? 'Cash' : 'Card';
       p.printerText(`  ${label}: ${fmt(tender.amount, data.currencyCode)}\n`);
       if (tender.method === 'card') {
-        if (tender.cardName) p.printerText(`    ${tender.cardName}\n`);
+        // A terminal can put a number or printer commands in the brand field.
+        // Keep plain brand labels only, independently of the masked PAN.
+        const cardName = tender.cardName;
+        if (typeof cardName === 'string' && /^[A-Za-zא-תء-غف-ي .&'״׳/-]+$/.test(cardName)) {
+          p.printerText(`    ${cardName}\n`);
+        }
         // The terminal response is untrusted. Only render a masked suffix.
         const pan = tender.pan;
         if (typeof pan === 'string' && /^[*xX•]+[ ]?[0-9]{4}$/.test(pan)) {
