@@ -205,11 +205,11 @@ export async function findCatalogVariants(
     }
   }
 
-  // A barcode search can return products without their matching variants.
-  // Let scoped variant search fill those gaps before checking for a missing choice.
+  // A barcode query can return only a sibling of the scanned variant.
+  // Require an exact match for each returned product after the channel check.
   const results = [...matches.values()];
   const exactProductIds = new Set(results.filter((match) => match.exactCode).map((match) => match.product.id));
-  if (codeProducts.some((product) => !product.variants?.length && !exactProductIds.has(product.id))) {
+  if (codeProducts.some((product) => !exactProductIds.has(product.id))) {
     throw new CatalogLookupError('The catalog returned incomplete results. Try the search again.');
   }
   return results;
