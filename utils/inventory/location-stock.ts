@@ -145,16 +145,19 @@ export async function readMedusaLocationStock(
     variant?.id !== variantId ||
     variant.product_id !== productId ||
     variant.manage_inventory !== true ||
-    !items?.length
+    !Array.isArray(items) ||
+    !items.length
   ) {
     return unconfirmed;
   }
 
   const requirements = new Map<string, number>();
   for (const item of items) {
-    const quantity = item.required_quantity;
+    const quantity = item?.required_quantity;
     if (
+      typeof item?.inventory_item_id !== 'string' ||
       !item.inventory_item_id ||
+      item.inventory_item_id.trim() !== item.inventory_item_id ||
       item.variant_id !== variantId ||
       typeof quantity !== 'number' ||
       !Number.isFinite(quantity) ||

@@ -115,6 +115,31 @@ describe('Medusa stock for a register location', () => {
     },
   );
 
+  it.each(['   ', ' item_b ', 42, null])(
+    'rejects the entire component list before any level request for a malformed inventory item ID (%j)',
+    async (inventoryItemId) => {
+      const response = JSON.parse(JSON.stringify(variant));
+      response.inventory_items[1].inventory_item_id = inventoryItemId;
+      const listLevels = jest.fn(async (id: string) => [level(id, 8)]);
+
+      await expect(
+        readMedusaLocationStock(productId, variantId, locationId, async () => [response], listLevels),
+      ).resolves.toEqual({ status: 'unconfirmed' });
+      expect(listLevels).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([null, { length: 1 }])('rejects malformed component data (%j)', async (value) => {
+    const response = JSON.parse(JSON.stringify(variant));
+    response.inventory_items = value === null ? [variant.inventory_items[0], null] : value;
+    const listLevels = jest.fn(async (id: string) => [level(id, 8)]);
+
+    await expect(
+      readMedusaLocationStock(productId, variantId, locationId, async () => [response], listLevels),
+    ).resolves.toEqual({ status: 'unconfirmed' });
+    expect(listLevels).not.toHaveBeenCalled();
+  });
+
   it('requires an explicit boolean from Medusa before reporting managed stock', async () => {
     const malformedVariant = JSON.parse(JSON.stringify({ ...variant, manage_inventory: 'false' }));
     const listLevels = jest.fn(async (id: string) => [level(id, 10)]);
