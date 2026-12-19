@@ -292,3 +292,38 @@ it('does not interpret a camera code as a variant name', async () => {
 
   expect(matches).toEqual([]);
 });
+
+it('stops a typed SKU match if its product disappears during the channel check', async () => {
+  const ring = variant('v1', 'p1', { sku: 'ABC' });
+  await expect(
+    findCatalogVariants(
+      { ...exactLookup, source: 'text' },
+      async ({ q }) => (q ? { products: [product('p1', [ring])], count: 1 } : emptyProducts()),
+      async () => ({ variants: [ring], count: 1 }),
+    ),
+  ).rejects.toThrow('conflicting variant details');
+});
+
+it('rejects a typed SKU that changed between product and variant results', async () => {
+  const original = variant('v1', 'p1', { sku: 'ABC' });
+  const changed = variant('v1', 'p1', { sku: 'DEF' });
+  await expect(
+    findCatalogVariants(
+      { ...exactLookup, source: 'text' },
+      async ({ q, id }) => (q || id ? { products: [product('p1', [original])], count: 1 } : emptyProducts()),
+      async () => ({ variants: [changed], count: 1 }),
+    ),
+  ).rejects.toThrow('conflicting variant details');
+});
+
+it('keeps one verified match and its size for a typed SKU found by both searches', async () => {
+  const ring = variant('v1', 'p1', { sku: 'ABC' });
+  const matches = await findCatalogVariants(
+    { ...exactLookup, source: 'text' },
+    async ({ q, id }) => (q || id ? { products: [product('p1', [ring], 'Ring')], count: 1 } : emptyProducts()),
+    async () => ({ variants: [{ ...ring, options: size('10') }], count: 1 }),
+  );
+
+  expect(matches.map(getScanMatchLabel)).toEqual(['Ring · 10 · ABC']);
+  expect(getInitialScanSelection(matches)).toBe('v1');
+});

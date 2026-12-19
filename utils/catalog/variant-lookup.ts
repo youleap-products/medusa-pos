@@ -160,7 +160,17 @@ export async function findCatalogVariants(
   const matchesVariant = (variant: AdminProductVariant) =>
     getCodes(variant).some((code) => code.startsWith(term)) ||
     (lookup.source === 'text' && !!variant.title && normalize(variant.title).includes(term));
-  // Keep copies of exact matches for consistency checks even if their code has changed.
+
+  for (const product of namedProducts) {
+    const nameMatches = normalize(product.title).includes(term);
+    for (const variant of product.variants ?? []) {
+      if (nameMatches || matchesVariant(variant)) {
+        addMatch(product, variant);
+      }
+    }
+  }
+
+  // Recheck product search matches even if the variant response no longer matches the query.
   const candidates = matchingVariants.filter((variant) => matches.has(variant.id) || matchesVariant(variant));
   const parents = new Set<string>();
   for (const variant of candidates) {
@@ -190,17 +200,8 @@ export async function findCatalogVariants(
     if (product) {
       addMatch(product, variant);
     } else if (matches.has(variant.id)) {
-      // The product was in the channel during barcode search, but is no longer returned.
+      // The product was in the channel during product search, but is no longer returned.
       inconsistentVariant();
-    }
-  }
-
-  for (const product of namedProducts) {
-    const nameMatches = normalize(product.title).includes(term);
-    for (const variant of product.variants ?? []) {
-      if (nameMatches || matchesVariant(variant)) {
-        addMatch(product, variant);
-      }
     }
   }
 
