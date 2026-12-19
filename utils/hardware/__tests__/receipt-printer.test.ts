@@ -38,6 +38,32 @@ describe('receipt printer diagnostics', () => {
     jest.mocked(isHardwareEnabled).mockReturnValue(true);
   });
 
+  it.each(['0'.repeat(16), '0000 0000 0000 0000', '****1234\nBAD', 'unexpected'])(
+    'omits unsafe card data without dropping a sale receipt (%#)',
+    async (pan) => {
+      const commit = jest.fn();
+      const printer = mockPrinter(commit);
+      await hardwareService.printReceipt({
+        ...receipt,
+        tenders: [{ method: 'card', amount: 100, pan, cardName: 'Test brand' }],
+      });
+
+      const output = printer.printerText.mock.calls.flat().join('');
+      expect(output).not.toContain(pan);
+      expect(output).toContain('Test brand');
+      expect(commit).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('prints only the masked suffix when provided', async () => {
+    const printer = mockPrinter(jest.fn());
+    await hardwareService.printReceipt({
+      ...receipt,
+      tenders: [{ method: 'card', amount: 100, pan: 'XXXXXXXX 1234' }],
+    });
+    expect(printer.printerText).toHaveBeenCalledWith('    ****1234\n');
+  });
+
   it('reports an unavailable printer rather than accepting a no-op', async () => {
     await expect(new NoopPrinter().printReceipt()).rejects.toThrow('unavailable');
     jest.mocked(getSunmiService).mockReturnValue(null);

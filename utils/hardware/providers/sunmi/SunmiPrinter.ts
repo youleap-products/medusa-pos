@@ -78,7 +78,11 @@ export class SunmiPrinter implements Printer {
       p.printerText(`  ${label}: ${fmt(tender.amount, data.currencyCode)}\n`);
       if (tender.method === 'card') {
         if (tender.cardName) p.printerText(`    ${tender.cardName}\n`);
-        if (tender.pan) p.printerText(`    ${tender.pan}\n`);
+        // The terminal response is untrusted. Only render a masked suffix.
+        const pan = tender.pan;
+        if (typeof pan === 'string' && /^[*xX•]+[ ]?[0-9]{4}$/.test(pan)) {
+          p.printerText(`    ****${pan.slice(-4)}\n`);
+        }
       }
     }
     if (data.changeDue && data.changeDue > 0) {
