@@ -535,3 +535,36 @@ it('keeps a typed name match found only among siblings of a barcode match', asyn
   expect(matches.map((match) => match.variant.id)).toEqual(['v1', 'v2']);
   expect(getInitialScanSelection(matches)).toBeNull();
 });
+
+it('stops before querying the catalog when the register channel is blank or padded', async () => {
+  const products = jest.fn(emptyProducts);
+  const variants = jest.fn(emptyVariants);
+  for (const salesChannelId of ['   ', ' channel_1', 'channel_1 ']) {
+    await expect(findCatalogVariants({ ...exactLookup, salesChannelId }, products, variants)).rejects.toThrow(
+      'Set up the register sales channel',
+    );
+  }
+  expect(products).not.toHaveBeenCalled();
+  expect(variants).not.toHaveBeenCalled();
+});
+
+it('refuses an exact barcode match with a blank or padded variant ID', async () => {
+  for (const id of ['   ', ' v1', 'v1 ']) {
+    const scanned = variant(id, 'p1', { barcode: 'ABC' });
+    await expect(
+      findCatalogVariants(exactLookup, async () => ({ products: [product('p1', [scanned])], count: 1 }), emptyVariants),
+    ).rejects.toThrow('conflicting variant details');
+  }
+});
+
+it('rejects a padded parent ID before dropping a second possible SKU match from the channel', async () => {
+  const scanned = variant('v1', 'p1', { barcode: 'ABC' });
+  const candidate = variant('v2', 'p2 ', { sku: 'ABC' });
+  await expect(
+    findCatalogVariants(
+      exactLookup,
+      async ({ id }) => (id ? emptyProducts() : { products: [product('p1', [scanned])], count: 1 }),
+      async () => ({ variants: [candidate], count: 1 }),
+    ),
+  ).rejects.toThrow('catalog returned incomplete results');
+});

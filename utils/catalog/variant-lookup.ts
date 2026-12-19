@@ -21,6 +21,10 @@ const MAX_PAGES = 10;
 type ProductPage = { products: AdminProduct[]; count: number };
 type VariantPage = { variants: AdminProductVariant[]; count: number };
 
+function validId(id: unknown): id is string {
+  return typeof id === 'string' && id.length > 0 && id.trim() === id;
+}
+
 async function readPages<T extends { id: string }>(
   loadPage: (offset: number) => Promise<{ items: T[]; count: number }>,
 ): Promise<T[]> {
@@ -38,7 +42,7 @@ async function readPages<T extends { id: string }>(
     }
     expectedCount = count;
     for (const item of items) {
-      if (!item.id || seen.has(item.id)) {
+      if (!validId(item.id) || seen.has(item.id)) {
         throw new CatalogLookupError('The catalog returned incomplete results. Try the search again.');
       }
       seen.add(item.id);
@@ -107,6 +111,10 @@ export async function findCatalogVariants(
     return [];
   }
 
+  if (!validId(lookup.salesChannelId)) {
+    throw new CatalogLookupError('Set up the register sales channel before searching.');
+  }
+
   const loadProducts = (query: AdminProductListParams) =>
     readPages(async (offset) => {
       const { products, count } = await listProducts({
@@ -138,7 +146,7 @@ export async function findCatalogVariants(
   const matches = new Map<string, VariantMatch>();
 
   function addMatch(product: Pick<AdminProduct, 'id' | 'title'>, variant: AdminProductVariant) {
-    if (!variant.id || (variant.product_id && variant.product_id !== product.id)) {
+    if (!validId(variant.id) || (variant.product_id && variant.product_id !== product.id)) {
       inconsistentVariant();
     }
     const prior = matches.get(variant.id);
@@ -176,7 +184,7 @@ export async function findCatalogVariants(
   const candidates = matchingVariants.filter((variant) => matches.has(variant.id) || matchesVariant(variant));
   const parents = new Set<string>();
   for (const variant of candidates) {
-    if (!variant.product_id?.trim()) {
+    if (!validId(variant.product_id)) {
       throw new CatalogLookupError('The catalog returned incomplete results. Try the search again.');
     }
     const prior = matches.get(variant.id);
