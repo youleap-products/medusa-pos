@@ -149,17 +149,18 @@ export async function findCatalogVariants(
     matches.set(variant.id, { product, variant: resolved, exactCode: getCodes(resolved).includes(term) });
   }
 
+  const matchesVariant = (variant: AdminProductVariant) =>
+    getCodes(variant).some((code) => code.startsWith(term)) ||
+    (lookup.source === 'text' && !!variant.title && normalize(variant.title).includes(term));
+
+  // The barcode response can be the only source of a matching sibling variant.
   for (const product of codeProducts) {
     for (const variant of product.variants ?? []) {
-      if (getCodes(variant).includes(term)) {
+      if (matchesVariant(variant)) {
         addMatch(product, variant);
       }
     }
   }
-
-  const matchesVariant = (variant: AdminProductVariant) =>
-    getCodes(variant).some((code) => code.startsWith(term)) ||
-    (lookup.source === 'text' && !!variant.title && normalize(variant.title).includes(term));
 
   for (const product of namedProducts) {
     const nameMatches = normalize(product.title).includes(term);

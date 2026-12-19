@@ -507,3 +507,31 @@ it('fills missing options from text results without adding unrelated siblings', 
   expect(matches.map(getScanMatchLabel)).toEqual(['Product · 12 · ABC']);
   expect(getInitialScanSelection(matches)).toBe('v1');
 });
+
+it('requires a choice when only the barcode response includes a sibling with the same code prefix', async () => {
+  const scanned = variant('v1', 'p1', { barcode: 'ABC', options: size('10') });
+  const sibling = variant('v2', 'p1', { sku: 'ABC-12', options: size('12') });
+  const byName = variant('v3', 'p1', { title: 'ABC Edition' });
+  const matches = await findCatalogVariants(
+    exactLookup,
+    async () => ({ products: [product('p1', [scanned, sibling, byName])], count: 1 }),
+    emptyVariants,
+  );
+
+  expect(matches.map(getScanMatchLabel)).toEqual(['Product · 10 · ABC', 'Product · 12 · ABC-12']);
+  expect(getInitialScanSelection(matches)).toBeNull();
+});
+
+it('keeps a typed name match found only among siblings of a barcode match', async () => {
+  const scanned = variant('v1', 'p1', { barcode: 'ABC' });
+  const byName = variant('v2', 'p1', { title: 'ABC Edition' });
+  const unrelated = variant('v3', 'p1', { title: 'Other' });
+  const matches = await findCatalogVariants(
+    { ...exactLookup, source: 'text' },
+    async ({ q }) => (q ? emptyProducts() : { products: [product('p1', [scanned, byName, unrelated])], count: 1 }),
+    emptyVariants,
+  );
+
+  expect(matches.map((match) => match.variant.id)).toEqual(['v1', 'v2']);
+  expect(getInitialScanSelection(matches)).toBeNull();
+});
