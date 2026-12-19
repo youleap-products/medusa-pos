@@ -164,7 +164,8 @@ export async function findCatalogVariants(
   for (const product of namedProducts) {
     const nameMatches = normalize(product.title).includes(term);
     for (const variant of product.variants ?? []) {
-      if (nameMatches || matchesVariant(variant)) {
+      // A previously matched variant may now have a different code in the text search response.
+      if (matches.has(variant.id) || nameMatches || matchesVariant(variant)) {
         addMatch(product, variant);
       }
     }

@@ -478,3 +478,32 @@ it('requires a choice if a recovered EAN or UPC matches the SKU of another varia
     expect(getInitialScanSelection(matches)).toBeNull();
   }
 });
+
+it('rejects a barcode that changed in a text result even when only a sibling still matches', async () => {
+  const original = variant('v1', 'p1', { barcode: 'ABC' });
+  const changed = variant('v1', 'p1', { barcode: 'DEF' });
+  const sibling = variant('v2', 'p1', { sku: 'ABC-10' });
+
+  await expect(
+    findCatalogVariants(
+      { ...exactLookup, source: 'text' },
+      async ({ q }) => ({ products: [product('p1', q ? [changed, sibling] : [original])], count: 1 }),
+      emptyVariants,
+    ),
+  ).rejects.toThrow('conflicting variant details');
+});
+
+it('fills missing options from text results without adding unrelated siblings', async () => {
+  const original = variant('v1', 'p1', { barcode: 'ABC' });
+  const sized = variant('v1', 'p1', { options: size('12') });
+  const sibling = variant('v2', 'p1', { barcode: 'DEF' });
+
+  const matches = await findCatalogVariants(
+    { ...exactLookup, source: 'text' },
+    async ({ q }) => ({ products: [product('p1', q ? [sized, sibling] : [original])], count: 1 }),
+    emptyVariants,
+  );
+
+  expect(matches.map(getScanMatchLabel)).toEqual(['Product · 12 · ABC']);
+  expect(getInitialScanSelection(matches)).toBe('v1');
+});
