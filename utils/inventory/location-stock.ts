@@ -12,6 +12,10 @@ function isCurrentStockQuery(query: StockQuery<unknown>, isRestoring: boolean) {
   return !isRestoring && query.isFetchedAfterMount && !query.isFetching && !query.isPaused && query.isSuccess;
 }
 
+function isStockId(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && value.trim() === value;
+}
+
 // A cached product can map the same choices to a variant that has since changed.
 export function isCurrentStockProduct(
   query: StockQuery<{ product: { id: string } }>,
@@ -20,9 +24,7 @@ export function isCurrentStockProduct(
 ) {
   return (
     isCurrentStockQuery(query, isRestoring) &&
-    typeof productId === 'string' &&
-    productId.length > 0 &&
-    productId.trim() === productId &&
+    isStockId(productId) &&
     query.data?.product?.id === productId
   );
 }
@@ -40,7 +42,7 @@ export function getStockLocation(settings: StockQuery<RegisterSettings>, isResto
 
   const configuredId = settings.data?.configured_stock_location_id;
   const location = settings.data?.stock_location;
-  if (typeof configuredId !== 'string' || !configuredId || configuredId.trim() !== configuredId) {
+  if (!isStockId(configuredId)) {
     return undefined;
   }
 
@@ -99,6 +101,7 @@ export function resolveStockVariant(
     ),
   );
   return match &&
+    isStockId(match.id) &&
     !secondMatch &&
     (match.options?.length ?? 0) === options.length &&
     !variants.some((variant) => variant !== match && variant.id === match.id)
@@ -138,6 +141,10 @@ export async function readMedusaLocationStock(
   listVariants: (variantId: string) => Promise<InventoryVariant[]>,
   listLevels: (inventoryItemId: string, locationId: string) => Promise<LocationLevel[]>,
 ): Promise<LocationStock> {
+  if (!isStockId(productId) || !isStockId(variantId) || !isStockId(locationId)) {
+    return unconfirmed;
+  }
+
   const [variant, ...otherVariants] = await listVariants(variantId);
   const items = variant?.inventory_items;
   if (
@@ -155,9 +162,7 @@ export async function readMedusaLocationStock(
   for (const item of items) {
     const quantity = item?.required_quantity;
     if (
-      typeof item?.inventory_item_id !== 'string' ||
-      !item.inventory_item_id ||
-      item.inventory_item_id.trim() !== item.inventory_item_id ||
+      !isStockId(item?.inventory_item_id) ||
       item.variant_id !== variantId ||
       typeof quantity !== 'number' ||
       !Number.isFinite(quantity) ||

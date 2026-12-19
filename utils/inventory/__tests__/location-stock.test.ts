@@ -102,6 +102,21 @@ describe('Medusa stock for a register location', () => {
     },
   );
 
+  it.each([
+    [' prod_selected ', variantId, locationId],
+    [productId, '  ', locationId],
+    [productId, ' variant_sample ', locationId],
+    [productId, variantId, ''],
+  ])('rejects malformed IDs before requesting inventory (%j, %j, %j)', async (product, id, location) => {
+    const listVariants = jest.fn(async () => [variant]);
+    const listLevels = jest.fn(async (itemId: string) => [level(itemId, 8)]);
+    await expect(readMedusaLocationStock(product, id, location, listVariants, listLevels)).resolves.toEqual({
+      status: 'unconfirmed',
+    });
+    expect(listVariants).not.toHaveBeenCalled();
+    expect(listLevels).not.toHaveBeenCalled();
+  });
+
   it.each(['prod_other', null, undefined, ''])(
     'does not request stock levels when the variant product is incorrect or missing (%j)',
     async (returnedProductId) => {
@@ -221,6 +236,11 @@ describe('stock variant selection', () => {
       status: 'matched',
       variantId: green.id,
     });
+  });
+
+  it.each(['', '   ', ' variant_green ', 42, null])('rejects malformed selected variant IDs (%j)', (id) => {
+    const response = JSON.parse(JSON.stringify({ ...green, id }));
+    expect(resolveStockVariant(options, [response], selection)).toEqual({ status: 'unconfirmed' });
   });
 
   it('does not choose an arbitrary variant when two variants have the same options', () => {
