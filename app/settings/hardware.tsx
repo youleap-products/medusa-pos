@@ -69,7 +69,7 @@ const FeatureCard: React.FC<{
 
   const buttonLabel =
     status === 'running' ? 'Testing…' :
-    status === 'ok' ? 'Sent ✓' :
+    status === 'ok' && feature.key === 'printer' ? 'Sent ✓' :
     status === 'failed' ? 'Failed ✕' :
     feature.testLabel;
 
