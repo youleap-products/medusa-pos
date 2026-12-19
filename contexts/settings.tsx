@@ -62,6 +62,7 @@ export const useSettings = () => {
 
       return {
         sales_channel: sales_channel_response?.sales_channel,
+        configured_stock_location_id: stock_location_id,
         stock_location: stock_location_response?.stock_location,
         region: region_response?.region,
       };

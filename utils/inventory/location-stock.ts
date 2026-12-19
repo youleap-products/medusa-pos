@@ -8,7 +8,10 @@ type StockQuery<T> = Pick<
   'isFetchedAfterMount' | 'isFetching' | 'isPaused' | 'isSuccess' | 'data'
 >;
 
-type RegisterSettings = { stock_location?: { id: string; name: string } | null } | null;
+type RegisterSettings = {
+  configured_stock_location_id?: string | null;
+  stock_location?: { id: string; name: string } | null;
+} | null;
 
 export function getStockLocation(settings: StockQuery<RegisterSettings>, isRestoring: boolean) {
   // A fresh inventory response for a cached register location can still describe the wrong branch.
@@ -16,8 +19,13 @@ export function getStockLocation(settings: StockQuery<RegisterSettings>, isResto
     return undefined;
   }
 
+  const configuredId = settings.data?.configured_stock_location_id;
   const location = settings.data?.stock_location;
-  return location?.id ? location : undefined;
+  if (typeof configuredId !== 'string' || !configuredId || configuredId.trim() !== configuredId) {
+    return undefined;
+  }
+
+  return location?.id === configuredId ? location : undefined;
 }
 
 type LocationStockDisplay =

@@ -189,7 +189,7 @@ describe('register location for stock reads', () => {
     isFetching: false,
     isPaused: false,
     isSuccess: true,
-    data: { stock_location: location },
+    data: { configured_stock_location_id: locationId, stock_location: location },
   };
 
   it('does not use a location restored from persistent storage', () => {
@@ -201,6 +201,22 @@ describe('register location for stock reads', () => {
     'withholds the old location while a settings refresh is unresolved (%j)',
     (state) => {
       expect(getStockLocation({ ...settings, ...state }, false)).toBeUndefined();
+    },
+  );
+
+  it('rejects a response for another branch even if the location name matches', () => {
+    const data = { ...settings.data, stock_location: { ...location, id: 'sl_other' } };
+    expect(getStockLocation({ ...settings, data }, false)).toBeUndefined();
+  });
+
+  it.each([undefined, null, '', '   ', ' sl_selected '])(
+    'requires a valid configured ID before trusting the returned location (%j)',
+    (configuredId) => {
+      const data = {
+        configured_stock_location_id: configuredId,
+        stock_location: { ...location, id: configuredId ?? locationId },
+      };
+      expect(getStockLocation({ ...settings, data }, false)).toBeUndefined();
     },
   );
 
