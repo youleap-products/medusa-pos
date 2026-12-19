@@ -8,16 +8,22 @@ type StockQuery = Pick<
   'isFetchedAfterMount' | 'isFetching' | 'isPaused' | 'isSuccess' | 'data'
 >;
 
+type LocationStockDisplay =
+  | { status: 'checking' }
+  | { status: 'unconfirmed' }
+  | { status: 'reported'; units: number; exceedsStock: boolean };
+
 export function getLocationStockDisplay(
   query: StockQuery,
   isRestoring: boolean,
-): LocationStock | { status: 'checking' } {
+  quantity: number,
+): LocationStockDisplay {
   if (isRestoring || query.isFetching) {
     return { status: 'checking' };
   }
 
   if (query.isFetchedAfterMount && !query.isPaused && query.isSuccess && query.data?.status === 'reported') {
-    return query.data;
+    return { ...query.data, exceedsStock: quantity > query.data.units };
   }
 
   return unconfirmed;
@@ -64,7 +70,7 @@ export function resolveStockVariant(
 type InventoryVariant = Pick<AdminProductVariant, 'id' | 'manage_inventory' | 'inventory_items'>;
 type LocationLevel = Pick<AdminInventoryLevel, 'inventory_item_id' | 'location_id' | 'available_quantity'>;
 
-const unconfirmed: LocationStock = { status: 'unconfirmed' };
+const unconfirmed = { status: 'unconfirmed' } as const;
 
 // Scale the decimal values before dividing. Binary division can round a complete unit down (0.3 / 0.1).
 function decimalParts(value: number) {

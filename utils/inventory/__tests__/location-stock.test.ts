@@ -187,23 +187,25 @@ describe('register location stock display', () => {
   };
 
   it('waits for a new read after receiving a persisted stock count', () => {
-    expect(getLocationStockDisplay(fresh, true)).toEqual({ status: 'checking' });
-    expect(getLocationStockDisplay({ ...fresh, isFetchedAfterMount: false }, false)).toEqual({
+    expect(getLocationStockDisplay(fresh, true, 1)).toEqual({ status: 'checking' });
+    expect(getLocationStockDisplay({ ...fresh, isFetchedAfterMount: false }, false, 1)).toEqual({
       status: 'unconfirmed',
     });
-    expect(getLocationStockDisplay({ ...fresh, isFetching: true }, false)).toEqual({ status: 'checking' });
+    expect(getLocationStockDisplay({ ...fresh, isFetching: true }, false, 1)).toEqual({ status: 'checking' });
   });
 
   it('does not reuse the old number after a paused or failed request', () => {
-    expect(getLocationStockDisplay({ ...fresh, isPaused: true }, false)).toEqual({ status: 'unconfirmed' });
-    expect(getLocationStockDisplay({ ...fresh, isSuccess: false }, false)).toEqual({ status: 'unconfirmed' });
+    expect(getLocationStockDisplay({ ...fresh, isPaused: true }, false, 1)).toEqual({ status: 'unconfirmed' });
+    expect(getLocationStockDisplay({ ...fresh, isSuccess: false }, false, 1)).toEqual({ status: 'unconfirmed' });
   });
 
-  it('renders fresh reports, including a verified zero', () => {
-    expect(getLocationStockDisplay(fresh, false)).toEqual({ status: 'reported', units: 4 });
-    expect(getLocationStockDisplay({ ...fresh, data: { status: 'reported', units: 0 } }, false)).toEqual({
-      status: 'reported',
-      units: 0,
-    });
+  it.each([
+    { units: 4, quantity: 1, exceedsStock: false },
+    { units: 4, quantity: 4, exceedsStock: false },
+    { units: 4, quantity: 5, exceedsStock: true },
+    { units: 0, quantity: 1, exceedsStock: true },
+  ])('compares $units reported units against $quantity selected', ({ units, quantity, exceedsStock }) => {
+    const query = { ...fresh, data: { status: 'reported' as const, units } };
+    expect(getLocationStockDisplay(query, false, quantity)).toEqual({ status: 'reported', units, exceedsStock });
   });
 });

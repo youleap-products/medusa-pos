@@ -120,7 +120,7 @@ const ProductDetails: React.FC<{ animateOut: (callback?: () => void) => void }> 
   const isRestoring = useIsRestoring();
   const stockDisplay =
     stockSelection.status === 'matched' && stockLocation?.id
-      ? getLocationStockDisplay(locationStock, isRestoring)
+      ? getLocationStockDisplay(locationStock, isRestoring, quantity)
       : ({ status: 'unconfirmed' } as const);
   const addToDraftOrder = useAddToDraftOrder({
     onError: (error) => {
@@ -279,9 +279,14 @@ const ProductDetails: React.FC<{ animateOut: (callback?: () => void) => void }> 
                 {stockDisplay.status === 'checking'
                   ? 'Checking stock at the register location…'
                   : stockDisplay.status === 'reported'
-                    ? `Medusa reports ${stockDisplay.units} units at ${stockLocation?.name}.`
+                    ? `Medusa reports ${stockDisplay.units} ${stockDisplay.units === 1 ? 'unit' : 'units'} at ${stockLocation?.name || 'the register location'}.`
                     : 'Stock at the register location could not be confirmed.'}
               </Text>
+              {stockDisplay.status === 'reported' && stockDisplay.exceedsStock && (
+                <Text accessibilityLiveRegion="polite" className="text-sm text-error-500">
+                  You selected more than the reported stock. Review the quantity before adding to cart.
+                </Text>
+              )}
               <Text className="text-sm text-gray-500">Pickup availability is unconfirmed.</Text>
             </View>
           )}
