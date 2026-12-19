@@ -18,14 +18,14 @@ const receipt = {
   tenders: [],
 };
 
-function mockPrinter(commitPrinterBuffer: () => void) {
+function mockPrinter(commitPrinterBuffer: () => void, lineWrap: () => void = jest.fn()) {
   jest.mocked(getSunmiService).mockReturnValue({
     printerInit: jest.fn(),
     setAlignment: jest.fn(),
     setFontSize: jest.fn(),
     setFontWeight: jest.fn(),
     printerText: jest.fn(),
-    lineWrap: jest.fn(),
+    lineWrap,
     commitPrinterBuffer,
   });
 }
@@ -62,13 +62,25 @@ describe('receipt printer diagnostics', () => {
     expect(commitPrinterBuffer).toHaveBeenCalledTimes(1);
   });
 
-  it('reports a failed buffer commit without resending the diagnostic', async () => {
+  it('does not commit an incomplete diagnostic if formatting fails', async () => {
+    const commitPrinterBuffer = jest.fn();
+    const lineWrap = jest.fn(() => {
+      throw new Error('native diagnostic details');
+    });
+    mockPrinter(commitPrinterBuffer, lineWrap);
+
+    await expect(hardwareService.testPrinter()).rejects.toThrow('Could not send the receipt to the Sunmi printer.');
+    expect(lineWrap).toHaveBeenCalledTimes(1);
+    expect(commitPrinterBuffer).not.toHaveBeenCalled();
+  });
+
+  it('reports an unknown outcome without resending the diagnostic if the commit throws', async () => {
     const commitPrinterBuffer = jest.fn(() => {
       throw new Error('unknown print outcome');
     });
     mockPrinter(commitPrinterBuffer);
 
-    await expect(hardwareService.testPrinter()).rejects.toThrow('Could not send the receipt to the Sunmi printer.');
+    await expect(hardwareService.testPrinter()).rejects.toThrow('Print status unknown. Check the paper before retrying.');
     expect(commitPrinterBuffer).toHaveBeenCalledTimes(1);
   });
 

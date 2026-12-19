@@ -23,9 +23,15 @@ export class SunmiPrinter implements Printer {
       this.writeTotals(service, data);
       this.writePayment(service, data);
       service.lineWrap(4);
-      service.commitPrinterBuffer();
     } catch {
       throw new Error('Could not send the receipt to the Sunmi printer.');
+    }
+
+    try {
+      service.commitPrinterBuffer();
+    } catch {
+      // The bridge cannot tell us whether the printer accepted the buffer.
+      throw new Error('Print status unknown. Check the paper before retrying.');
     }
   }
 
