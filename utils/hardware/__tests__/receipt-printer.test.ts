@@ -18,8 +18,8 @@ const receipt = {
   tenders: [],
 };
 
-function mockPrinter(commitPrinterBuffer: () => void, lineWrap: () => void = jest.fn()) {
-  jest.mocked(getSunmiService).mockReturnValue({
+function mockPrinter(commitPrinterBuffer: (() => void) | undefined, lineWrap: () => void = jest.fn()) {
+  const printer = {
     printerInit: jest.fn(),
     setAlignment: jest.fn(),
     setFontSize: jest.fn(),
@@ -27,7 +27,9 @@ function mockPrinter(commitPrinterBuffer: () => void, lineWrap: () => void = jes
     printerText: jest.fn(),
     lineWrap,
     commitPrinterBuffer,
-  });
+  };
+  jest.mocked(getSunmiService).mockReturnValue(printer);
+  return printer;
 }
 
 describe('receipt printer diagnostics', () => {
@@ -42,8 +44,30 @@ describe('receipt printer diagnostics', () => {
     await expect(hardwareService.testPrinter()).rejects.toThrow('service is unavailable');
   });
 
+  it('rejects a diagnostic before writing to a bridge without buffer commit', async () => {
+    const printer = mockPrinter(undefined);
+
+    await expect(hardwareService.testPrinter()).rejects.toThrow('service is unavailable');
+    expect(printer.printerInit).not.toHaveBeenCalled();
+    expect(printer.printerText).not.toHaveBeenCalled();
+
+    const commitPrinterBuffer = jest.fn();
+    mockPrinter(commitPrinterBuffer);
+    await hardwareService.testPrinter();
+    expect(commitPrinterBuffer).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips a partial printer bridge without rejecting the completed sale', async () => {
+    const printer = mockPrinter(undefined);
+
+    await expect(hardwareService.printReceipt(receipt)).resolves.toBeUndefined();
+    expect(printer.printerInit).not.toHaveBeenCalled();
+    expect(printer.printerText).not.toHaveBeenCalled();
+  });
+
   it('surfaces a failed dispatch without leaking the native error text', async () => {
     jest.mocked(getSunmiService).mockReturnValue({
+      commitPrinterBuffer: jest.fn(),
       printerInit: () => {
         throw new Error('native diagnostic details');
       },
