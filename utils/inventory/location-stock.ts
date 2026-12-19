@@ -82,11 +82,16 @@ export function resolveStockVariant(
   variants: readonly { id: string; options?: StockVariantOption[] | null }[],
   selection: Record<string, string>,
 ): StockVariantSelection {
-  if (!options.every((option) => selection[option.id] !== undefined)) {
+  if (!options.every((option) => isStockId(option?.id))) {
+    return { status: 'unconfirmed' };
+  }
+
+  if (!options.every((option) => Object.prototype.hasOwnProperty.call(selection, option.id))) {
     return { status: 'incomplete' };
   }
 
   if (
+    !options.every((option) => typeof selection[option.id] === 'string' && selection[option.id].trim()) ||
     Object.keys(selection).length !== options.length ||
     new Set(options.map((option) => option.id)).size !== options.length
   ) {

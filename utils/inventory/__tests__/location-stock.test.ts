@@ -243,6 +243,16 @@ describe('stock variant selection', () => {
     expect(resolveStockVariant(options, [response], selection)).toEqual({ status: 'unconfirmed' });
   });
 
+  it.each(['', '   ', ' size '])('rejects invalid option IDs even when the selection matches (%j)', (id) => {
+    const variant = { id: green.id, options: [{ option_id: id, value: 'M' }] };
+    expect(resolveStockVariant([{ id }], [variant], { [id]: 'M' })).toEqual({ status: 'unconfirmed' });
+  });
+
+  it.each(['', '   '])('does not request stock for an empty option value (%j)', (value) => {
+    const variant = { id: green.id, options: [{ option_id: 'size', value }] };
+    expect(resolveStockVariant([{ id: 'size' }], [variant], { size: value })).toEqual({ status: 'unconfirmed' });
+  });
+
   it('does not choose an arbitrary variant when two variants have the same options', () => {
     expect(resolveStockVariant(options, [green, { ...green, id: 'variant_other' }], selection)).toEqual({
       status: 'unconfirmed',
