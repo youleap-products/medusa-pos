@@ -361,6 +361,13 @@ describe('register location stock display', () => {
     expect(getLocationStockDisplay({ ...fresh, isSuccess: false }, false, 1)).toEqual({ status: 'unconfirmed' });
   });
 
+  it.each([NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])(
+    'does not compare an invalid selected quantity (%s) against the reported stock',
+    (quantity) => {
+      expect(getLocationStockDisplay(fresh, false, quantity)).toEqual({ status: 'unconfirmed' });
+    },
+  );
+
   it.each([
     { units: 4, quantity: 1, exceedsStock: false },
     { units: 4, quantity: 4, exceedsStock: false },

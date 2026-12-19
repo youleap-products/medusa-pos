@@ -63,6 +63,11 @@ export function getLocationStockDisplay(
     return { status: 'checking' };
   }
 
+  // A large typed quantity can be rounded or overflow before the stock comparison.
+  if (!Number.isFinite(quantity) || Math.abs(quantity) > Number.MAX_SAFE_INTEGER) {
+    return unconfirmed;
+  }
+
   if (isCurrentStockQuery(query, isRestoring) && query.data?.status === 'reported') {
     return { ...query.data, exceedsStock: quantity > query.data.units };
   }
