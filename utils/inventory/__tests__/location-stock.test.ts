@@ -1,4 +1,9 @@
-import { getLocationStockDisplay, readMedusaLocationStock, resolveStockVariant } from '../location-stock';
+import {
+  getLocationStockDisplay,
+  getStockLocation,
+  readMedusaLocationStock,
+  resolveStockVariant,
+} from '../location-stock';
 
 const locationId = 'sl_selected';
 const variantId = 'variant_sample';
@@ -174,6 +179,35 @@ describe('stock variant selection', () => {
   it('accepts a singleton without options and treats several optionless variants as ambiguous', () => {
     expect(resolveStockVariant([], [{ id: 'only' }], {})).toEqual({ status: 'matched', variantId: 'only' });
     expect(resolveStockVariant([], [{ id: 'first' }, { id: 'second' }], {})).toEqual({ status: 'unconfirmed' });
+  });
+});
+
+describe('register location for stock reads', () => {
+  const location = { id: locationId, name: 'Showroom' };
+  const settings = {
+    isFetchedAfterMount: true,
+    isFetching: false,
+    isPaused: false,
+    isSuccess: true,
+    data: { stock_location: location },
+  };
+
+  it('does not use a location restored from persistent storage', () => {
+    expect(getStockLocation(settings, true)).toBeUndefined();
+    expect(getStockLocation({ ...settings, isFetchedAfterMount: false }, false)).toBeUndefined();
+  });
+
+  it.each([{ isFetching: true }, { isPaused: true }, { isSuccess: false }])(
+    'withholds the old location while a settings refresh is unresolved (%j)',
+    (state) => {
+      expect(getStockLocation({ ...settings, ...state }, false)).toBeUndefined();
+    },
+  );
+
+  it('requires a configured location from the current settings read', () => {
+    expect(getStockLocation({ ...settings, data: null }, false)).toBeUndefined();
+    expect(getStockLocation({ ...settings, data: {} }, false)).toBeUndefined();
+    expect(getStockLocation(settings, false)).toEqual(location);
   });
 });
 

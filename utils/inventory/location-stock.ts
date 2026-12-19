@@ -3,10 +3,22 @@ import type { UseQueryResult } from '@tanstack/react-query';
 
 export type LocationStock = { status: 'reported'; units: number } | { status: 'unconfirmed' };
 
-type StockQuery = Pick<
-  UseQueryResult<LocationStock>,
+type StockQuery<T> = Pick<
+  UseQueryResult<T>,
   'isFetchedAfterMount' | 'isFetching' | 'isPaused' | 'isSuccess' | 'data'
 >;
+
+type RegisterSettings = { stock_location?: { id: string; name: string } | null } | null;
+
+export function getStockLocation(settings: StockQuery<RegisterSettings>, isRestoring: boolean) {
+  // A fresh inventory response for a cached register location can still describe the wrong branch.
+  if (isRestoring || !settings.isFetchedAfterMount || settings.isFetching || settings.isPaused || !settings.isSuccess) {
+    return undefined;
+  }
+
+  const location = settings.data?.stock_location;
+  return location?.id ? location : undefined;
+}
 
 type LocationStockDisplay =
   | { status: 'checking' }
@@ -14,7 +26,7 @@ type LocationStockDisplay =
   | { status: 'reported'; units: number; exceedsStock: boolean };
 
 export function getLocationStockDisplay(
-  query: StockQuery,
+  query: StockQuery<LocationStock>,
   isRestoring: boolean,
   quantity: number,
 ): LocationStockDisplay {

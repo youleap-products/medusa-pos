@@ -8,7 +8,7 @@ import { OptionPicker } from '@/components/ui/OptionPicker';
 import { QuantityPicker } from '@/components/ui/QuantityPicker';
 import { Text } from '@/components/ui/Text';
 import { useSettings } from '@/contexts/settings';
-import { getLocationStockDisplay, resolveStockVariant } from '@/utils/inventory/location-stock';
+import { getLocationStockDisplay, getStockLocation, resolveStockVariant } from '@/utils/inventory/location-stock';
 import { AdminProductImage } from '@medusajs/types';
 import { useIsRestoring } from '@tanstack/react-query';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
@@ -112,16 +112,18 @@ const ProductDetails: React.FC<{ animateOut: (callback?: () => void) => void }> 
     );
   });
   const stockSelection = resolveStockVariant(product?.options ?? [], product?.variants ?? [], selectedOptions);
-  const stockLocation = settings.data?.stock_location;
+  const isRestoring = useIsRestoring();
+  const stockLocation = getStockLocation(settings, isRestoring);
   const locationStock = useLocationStock(
     stockSelection.status === 'matched' ? stockSelection.variantId : undefined,
     stockLocation?.id,
   );
-  const isRestoring = useIsRestoring();
   const stockDisplay =
-    stockSelection.status === 'matched' && stockLocation?.id
-      ? getLocationStockDisplay(locationStock, isRestoring, quantity)
-      : ({ status: 'unconfirmed' } as const);
+    isRestoring || settings.isFetching
+      ? ({ status: 'checking' } as const)
+      : stockSelection.status === 'matched' && stockLocation
+        ? getLocationStockDisplay(locationStock, isRestoring, quantity)
+        : ({ status: 'unconfirmed' } as const);
   const addToDraftOrder = useAddToDraftOrder({
     onError: (error) => {
       console.error('Error adding items to draft order:', error);
