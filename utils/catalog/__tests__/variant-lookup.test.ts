@@ -568,3 +568,42 @@ it('rejects a padded parent ID before dropping a second possible SKU match from 
     ),
   ).rejects.toThrow('catalog returned incomplete results');
 });
+
+it('stops a scan when a sibling SKU reveals the barcode product left the channel', async () => {
+  const scanned = variant('v1', 'p1', { barcode: 'ABC' });
+  const sibling = variant('v2', 'p1', { sku: 'ABC-12' });
+  await expect(
+    findCatalogVariants(
+      exactLookup,
+      async ({ id }) => (id ? emptyProducts() : { products: [product('p1', [scanned])], count: 1 }),
+      async () => ({ variants: [sibling], count: 1 }),
+    ),
+  ).rejects.toThrow('conflicting variant details');
+});
+
+it('stops a typed SKU search when a sibling name reveals the product left the channel', async () => {
+  const typed = variant('v1', 'p1', { sku: 'ABC' });
+  const sibling = variant('v2', 'p1', { title: 'ABC Edition' });
+  await expect(
+    findCatalogVariants(
+      { ...exactLookup, source: 'text' },
+      async ({ q }) => (q ? { products: [product('p1', [typed])], count: 1 } : emptyProducts()),
+      async () => ({ variants: [sibling], count: 1 }),
+    ),
+  ).rejects.toThrow('conflicting variant details');
+});
+
+it('rejects conflicting product names returned for two different sizes of one product', async () => {
+  const scanned = variant('v1', 'p1', { barcode: 'ABC', options: size('10') });
+  const sibling = variant('v2', 'p1', { sku: 'ABC-12', options: size('12') });
+  await expect(lookupCopies(scanned, sibling, 'Bracelet')).rejects.toThrow('conflicting variant details');
+});
+
+it('offers both sizes after a sibling confirms the same product in the register channel', async () => {
+  const scanned = variant('v1', 'p1', { barcode: 'ABC', options: size('10') });
+  const sibling = variant('v2', 'p1', { sku: 'ABC-12', options: size('12') });
+  const matches = await lookupCopies(scanned, sibling);
+
+  expect(matches.map(getScanMatchLabel)).toEqual(['Ring · 10 · ABC', 'Ring · 12 · ABC-12']);
+  expect(getInitialScanSelection(matches)).toBeNull();
+});

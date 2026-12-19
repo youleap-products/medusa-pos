@@ -205,13 +205,20 @@ export async function findCatalogVariants(
       scopedProductsById.set(product.id, product);
     }
   }
+  // A sibling can trigger a channel recheck for a product we already matched.
+  // A missing or renamed parent invalidates all its earlier matches.
+  for (const { product } of matches.values()) {
+    if (parents.has(product.id)) {
+      const scoped = scopedProductsById.get(product.id);
+      if (!scoped || scoped.title !== product.title) {
+        inconsistentVariant();
+      }
+    }
+  }
   for (const variant of candidates) {
     const product = variant.product_id ? scopedProductsById.get(variant.product_id) : undefined;
     if (product) {
       addMatch(product, variant);
-    } else if (matches.has(variant.id)) {
-      // The product was in the channel during product search, but is no longer returned.
-      inconsistentVariant();
     }
   }
 
