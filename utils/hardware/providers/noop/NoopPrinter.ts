@@ -1,8 +1,8 @@
-import type { Printer, ReceiptData } from '../../types';
+import type { Printer } from '../../types';
 
-/** No-op printer for iOS / dev / unsupported hardware. Logs the receipt and resolves. */
+/** Unsupported hardware cannot accept a receipt. */
 export class NoopPrinter implements Printer {
-  async printReceipt(data: ReceiptData): Promise<void> {
-    console.log('[NoopPrinter] printReceipt', data);
+  async printReceipt(): Promise<void> {
+    throw new Error('Receipt printing is unavailable on this device.');
   }
 }

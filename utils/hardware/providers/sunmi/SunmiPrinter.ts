@@ -13,7 +13,10 @@ import { getSunmiService } from './sunmi-service';
 export class SunmiPrinter implements Printer {
   async printReceipt(data: ReceiptData): Promise<void> {
     const service = getSunmiService();
-    if (!service) return;
+    // A partial native bridge cannot flush the buffer. Leave it untouched.
+    if (typeof service?.commitPrinterBuffer !== 'function') {
+      throw new Error('The Sunmi printer service is unavailable.');
+    }
     try {
       service.printerInit();
       this.writeHeader(service, data);
@@ -21,9 +24,15 @@ export class SunmiPrinter implements Printer {
       this.writeTotals(service, data);
       this.writePayment(service, data);
       service.lineWrap(4);
+    } catch {
+      throw new Error('Could not send the receipt to the Sunmi printer.');
+    }
+
+    try {
       service.commitPrinterBuffer();
-    } catch (e) {
-      console.warn('[SunmiPrinter] printReceipt failed:', e);
+    } catch {
+      // The bridge cannot tell us whether the printer accepted the buffer.
+      throw new Error('Print status unknown. Check the paper before retrying.');
     }
   }
 

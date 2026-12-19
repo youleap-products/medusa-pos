@@ -1,0 +1,160 @@
+import { hardwareService } from '../HardwareService';
+import { NoopPrinter } from '../providers/noop/NoopPrinter';
+import { getSunmiService } from '../providers/sunmi/sunmi-service';
+import { isHardwareEnabled } from '../settings';
+
+jest.mock('react-native', () => ({ Platform: { OS: 'android' } }));
+jest.mock('../providers/sunmi/sunmi-service', () => ({ getSunmiService: jest.fn() }));
+jest.mock('../settings', () => ({ isHardwareEnabled: jest.fn() }));
+
+const receipt = {
+  orderNumber: 'TEST',
+  items: [],
+  subtotal: 100,
+  taxTotal: 0,
+  discountTotal: 0,
+  total: 100,
+  currencyCode: 'ils',
+  tenders: [],
+};
+
+function mockPrinter(commitPrinterBuffer: (() => void) | undefined, lineWrap: () => void = jest.fn()) {
+  const printer = {
+    printerInit: jest.fn(),
+    setAlignment: jest.fn(),
+    setFontSize: jest.fn(),
+    setFontWeight: jest.fn(),
+    printerText: jest.fn(),
+    lineWrap,
+    commitPrinterBuffer,
+  };
+  jest.mocked(getSunmiService).mockReturnValue(printer);
+  return printer;
+}
+
+describe('receipt printer diagnostics', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.mocked(isHardwareEnabled).mockReturnValue(true);
+  });
+
+  it('reports an unavailable printer rather than accepting a no-op', async () => {
+    await expect(new NoopPrinter().printReceipt()).rejects.toThrow('unavailable');
+    jest.mocked(getSunmiService).mockReturnValue(null);
+    await expect(hardwareService.testPrinter()).rejects.toThrow('service is unavailable');
+  });
+
+  it('rejects a diagnostic before writing to a bridge without buffer commit', async () => {
+    const printer = mockPrinter(undefined);
+
+    await expect(hardwareService.testPrinter()).rejects.toThrow('service is unavailable');
+    expect(printer.printerInit).not.toHaveBeenCalled();
+    expect(printer.printerText).not.toHaveBeenCalled();
+
+    const commitPrinterBuffer = jest.fn();
+    mockPrinter(commitPrinterBuffer);
+    await hardwareService.testPrinter();
+    expect(commitPrinterBuffer).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips a partial printer bridge without rejecting the completed sale', async () => {
+    const printer = mockPrinter(undefined);
+
+    await expect(hardwareService.printReceipt(receipt)).resolves.toBeUndefined();
+    expect(printer.printerInit).not.toHaveBeenCalled();
+    expect(printer.printerText).not.toHaveBeenCalled();
+  });
+
+  it('surfaces a failed dispatch without leaking the native error text', async () => {
+    jest.mocked(getSunmiService).mockReturnValue({
+      commitPrinterBuffer: jest.fn(),
+      printerInit: () => {
+        throw new Error('native diagnostic details');
+      },
+    });
+    await expect(hardwareService.testPrinter()).rejects.toThrow('Could not send the receipt to the Sunmi printer.');
+  });
+
+  it('dispatches the hardware test even when sale printing is disabled', async () => {
+    jest.mocked(isHardwareEnabled).mockReturnValue(false);
+    const commitPrinterBuffer = jest.fn();
+    mockPrinter(commitPrinterBuffer);
+
+    await hardwareService.printReceipt(receipt);
+    expect(commitPrinterBuffer).not.toHaveBeenCalled();
+    await hardwareService.testPrinter();
+    expect(commitPrinterBuffer).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends one test for overlapping requests and allows a later manual test', async () => {
+    const commitPrinterBuffer = jest.fn();
+    mockPrinter(commitPrinterBuffer);
+
+    await Promise.all([hardwareService.testPrinter(), hardwareService.testPrinter()]);
+    expect(commitPrinterBuffer).toHaveBeenCalledTimes(1);
+    await hardwareService.testPrinter();
+    expect(commitPrinterBuffer).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps sale printing separate from an in-flight test', async () => {
+    const commitPrinterBuffer = jest.fn();
+    mockPrinter(commitPrinterBuffer);
+
+    await Promise.all([hardwareService.testPrinter(), hardwareService.printReceipt(receipt)]);
+    expect(commitPrinterBuffer).toHaveBeenCalledTimes(2);
+  });
+
+  it('shares an uncertain outcome until a new test is explicitly requested', async () => {
+    const commitPrinterBuffer = jest.fn().mockImplementationOnce(() => {
+      throw new Error('unknown print outcome');
+    });
+    mockPrinter(commitPrinterBuffer);
+
+    const first = hardwareService.testPrinter();
+    const second = hardwareService.testPrinter();
+    await Promise.all([
+      expect(first).rejects.toThrow('Print status unknown'),
+      expect(second).rejects.toThrow('Print status unknown'),
+    ]);
+    expect(commitPrinterBuffer).toHaveBeenCalledTimes(1);
+    await hardwareService.testPrinter();
+    expect(commitPrinterBuffer).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not commit an incomplete diagnostic if formatting fails', async () => {
+    const commitPrinterBuffer = jest.fn();
+    const lineWrap = jest.fn(() => {
+      throw new Error('native diagnostic details');
+    });
+    mockPrinter(commitPrinterBuffer, lineWrap);
+
+    await expect(hardwareService.testPrinter()).rejects.toThrow('Could not send the receipt to the Sunmi printer.');
+    expect(lineWrap).toHaveBeenCalledTimes(1);
+    expect(commitPrinterBuffer).not.toHaveBeenCalled();
+  });
+
+  it('reports an unknown outcome without resending the diagnostic if the commit throws', async () => {
+    const commitPrinterBuffer = jest.fn(() => {
+      throw new Error('unknown print outcome');
+    });
+    mockPrinter(commitPrinterBuffer);
+
+    await expect(hardwareService.testPrinter()).rejects.toThrow('Print status unknown. Check the paper before retrying.');
+    expect(commitPrinterBuffer).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not retry or reject optional sale printing after a failed buffer commit', async () => {
+    const commitPrinterBuffer = jest.fn(() => {
+      throw new Error('unknown print outcome');
+    });
+    mockPrinter(commitPrinterBuffer);
+
+    await expect(hardwareService.printReceipt(receipt)).resolves.toBeUndefined();
+    expect(commitPrinterBuffer).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps optional printing independent of the completed sale', async () => {
+    jest.mocked(getSunmiService).mockReturnValue(null);
+    await expect(hardwareService.printReceipt(receipt)).resolves.toBeUndefined();
+  });
+});
