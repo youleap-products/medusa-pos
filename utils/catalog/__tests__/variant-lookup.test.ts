@@ -368,3 +368,41 @@ it('keeps different model codes visible when the size and barcode match', async 
   expect(matches.map(getScanMatchLabel)).toEqual(['Ring · 10 · A 01 · ABC', 'Ring · 10 · A01 · ABC']);
   expect(getInitialScanSelection(matches)).toBeNull();
 });
+
+it('does not preselect one barcode when a second matching product has no variants', async () => {
+  const first = variant('v1', 'p1', { barcode: 'ABC' });
+  await expect(
+    findCatalogVariants(
+      exactLookup,
+      async () => ({ products: [product('p1', [first]), product('p2', [])], count: 2 }),
+      emptyVariants,
+    ),
+  ).rejects.toThrow('catalog returned incomplete results');
+});
+
+it('does not fill a missing barcode variant with a SKU prefix alone', async () => {
+  const partial = variant('v2', 'p2', { sku: 'ABC-10' });
+  await expect(
+    findCatalogVariants(
+      exactLookup,
+      async () => ({ products: [product('p2', [])], count: 1 }),
+      async () => ({ variants: [partial], count: 1 }),
+    ),
+  ).rejects.toThrow('catalog returned incomplete results');
+});
+
+it('offers both choices when scoped variant search recovers the missing barcode', async () => {
+  const first = variant('v1', 'p1', { barcode: 'ABC' });
+  const second = variant('v2', 'p2', { barcode: 'ABC' });
+  const matches = await findCatalogVariants(
+    exactLookup,
+    async ({ id }) => ({
+      products: id ? [product('p2', [])] : [product('p1', [first]), product('p2', [])],
+      count: id ? 1 : 2,
+    }),
+    async () => ({ variants: [second], count: 1 }),
+  );
+
+  expect(matches.map((match) => match.variant.id)).toEqual(['v1', 'v2']);
+  expect(getInitialScanSelection(matches)).toBeNull();
+});

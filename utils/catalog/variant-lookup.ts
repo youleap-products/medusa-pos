@@ -205,7 +205,14 @@ export async function findCatalogVariants(
     }
   }
 
-  return [...matches.values()];
+  // A barcode search can return products without their matching variants.
+  // Let scoped variant search fill those gaps before checking for a missing choice.
+  const results = [...matches.values()];
+  const exactProductIds = new Set(results.filter((match) => match.exactCode).map((match) => match.product.id));
+  if (codeProducts.some((product) => !product.variants?.length && !exactProductIds.has(product.id))) {
+    throw new CatalogLookupError('The catalog returned incomplete results. Try the search again.');
+  }
+  return results;
 }
 
 export function getInitialScanSelection(matches: VariantMatch[]): string | null {
