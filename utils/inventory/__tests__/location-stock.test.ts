@@ -36,6 +36,36 @@ describe('Medusa stock for a register location', () => {
     ]);
   });
 
+  it.each([
+    [0.3, 0.1, 3],
+    [0.6, 0.2, 3],
+    [2.4, 0.8, 3],
+    [0.2999, 0.1, 2],
+    [3e-7, 1e-7, 3],
+  ])('counts complete units with %s in stock and %s required', async (available, required, units) => {
+    const singleComponent = { ...variant, inventory_items: [itemLink('item_a', required)] };
+    await expect(
+      readMedusaLocationStock(
+        variantId,
+        locationId,
+        async () => [singleComponent],
+        async (id) => [level(id, available)],
+      ),
+    ).resolves.toEqual({ status: 'reported', units });
+  });
+
+  it('leaves a count unconfirmed if scaling would lose integer precision', async () => {
+    const singleComponent = { ...variant, inventory_items: [itemLink('item_a', 1.1)] };
+    await expect(
+      readMedusaLocationStock(
+        variantId,
+        locationId,
+        async () => [singleComponent],
+        async (id) => [level(id, Number.MAX_SAFE_INTEGER)],
+      ),
+    ).resolves.toEqual({ status: 'unconfirmed' });
+  });
+
   it('reports zero only when returned levels establish no units can be assembled', async () => {
     await expect(
       readMedusaLocationStock(

@@ -66,6 +66,26 @@ type LocationLevel = Pick<AdminInventoryLevel, 'inventory_item_id' | 'location_i
 
 const unconfirmed: LocationStock = { status: 'unconfirmed' };
 
+// Scale the decimal values before dividing. Binary division can round a complete unit down (0.3 / 0.1).
+function decimalParts(value: number) {
+  const [mantissa, exponent = '0'] = value.toString().split('e');
+  const [whole, fraction = ''] = mantissa.split('.');
+  return { digits: whole + fraction, scale: fraction.length - Number(exponent) };
+}
+
+function completeUnits(available: number, required: number): number | null {
+  const stock = decimalParts(Math.max(0, available));
+  const component = decimalParts(required);
+  const scale = Math.max(0, stock.scale, component.scale);
+  const stockUnits = Number(stock.digits + '0'.repeat(scale - stock.scale));
+  const componentUnits = Number(component.digits + '0'.repeat(scale - component.scale));
+  if (!Number.isSafeInteger(stockUnits) || !Number.isSafeInteger(componentUnits)) {
+    return null;
+  }
+
+  return Math.floor(stockUnits / componentUnits);
+}
+
 export async function readMedusaLocationStock(
   variantId: string,
   locationId: string,
@@ -107,8 +127,7 @@ export async function readMedusaLocationStock(
         return null;
       }
 
-      const available = Math.floor(Math.max(0, level.available_quantity) / quantity);
-      return Number.isSafeInteger(available) ? available : null;
+      return completeUnits(level.available_quantity, quantity);
     }),
   );
 
