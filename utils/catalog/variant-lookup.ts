@@ -220,6 +220,9 @@ export function getScanMatchLabel({ product, variant }: VariantMatch): string {
     variant.barcode,
     variant.ean,
     variant.upc,
-  ].filter(Boolean);
-  return [product.title, ...new Set(details)].join(' · ');
+  ]
+    .map((value) => value?.trim())
+    .filter(Boolean);
+  // The scanner disables duplicate labels. Padding cannot distinguish two models.
+  return [product.title?.trim(), ...new Set(details)].join(' · ');
 }

@@ -327,3 +327,44 @@ it('keeps one verified match and its size for a typed SKU found by both searches
   expect(matches.map(getScanMatchLabel)).toEqual(['Ring · 10 · ABC']);
   expect(getInitialScanSelection(matches)).toBe('v1');
 });
+
+it('keeps two same-size models ambiguous when the legacy code differs only by trailing space', async () => {
+  const input = 'RP10000107';
+  const first = variant('v1', 'p1', { barcode: input, options: size('10') });
+  const second = variant('v2', 'p2', { barcode: input + ' ', options: size('10') });
+  const matches = await findCatalogVariants(
+    { ...exactLookup, input },
+    async () => ({
+      products: [product('p1', [first], 'Ring'), product('p2', [second], 'Ring')],
+      count: 2,
+    }),
+    emptyVariants,
+  );
+
+  expect(matches.map(getScanMatchLabel)).toEqual(['Ring · 10 · RP10000107', 'Ring · 10 · RP10000107']);
+  expect(getInitialScanSelection(matches)).toBeNull();
+});
+
+it('ignores empty fields and padding before removing repeated label details', async () => {
+  const ring = variant('v1', 'p1', { title: ' 10 ', options: size('10'), sku: '  ', barcode: 'ABC' });
+  const matches = await findCatalogVariants(
+    exactLookup,
+    async () => ({ products: [product('p1', [ring], ' Ring ')], count: 1 }),
+    emptyVariants,
+  );
+
+  expect(matches.map(getScanMatchLabel)).toEqual(['Ring · 10 · ABC']);
+});
+
+it('keeps different model codes visible when the size and barcode match', async () => {
+  const first = variant('v1', 'p1', { barcode: 'ABC', sku: 'A 01', options: size('10') });
+  const second = variant('v2', 'p1', { barcode: 'ABC', sku: 'A01', options: size('10') });
+  const matches = await findCatalogVariants(
+    exactLookup,
+    async () => ({ products: [product('p1', [first, second], 'Ring')], count: 1 }),
+    emptyVariants,
+  );
+
+  expect(matches.map(getScanMatchLabel)).toEqual(['Ring · 10 · A 01 · ABC', 'Ring · 10 · A01 · ABC']);
+  expect(getInitialScanSelection(matches)).toBeNull();
+});
