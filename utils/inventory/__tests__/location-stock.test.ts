@@ -2,6 +2,7 @@ import {
   getLocationStockDisplay,
   getStockLocation,
   isCurrentStockProduct,
+  isLocationLinkedToChannel,
   readMedusaLocationStock,
   resolveStockVariant,
 } from '../location-stock';
@@ -296,12 +297,19 @@ describe('stock variant selection', () => {
 
 describe('register location for stock reads', () => {
   const location = { id: locationId, name: 'Showroom' };
+  const salesChannelId = 'sc_register';
+  const channel = { id: salesChannelId, is_disabled: false };
   const settings = {
     isFetchedAfterMount: true,
     isFetching: false,
     isPaused: false,
     isSuccess: true,
-    data: { configured_stock_location_id: locationId, stock_location: location },
+    data: {
+      configured_sales_channel_id: salesChannelId,
+      sales_channel: channel,
+      configured_stock_location_id: locationId,
+      stock_location: location,
+    },
   };
 
   it('does not use a location restored from persistent storage', () => {
@@ -325,6 +333,7 @@ describe('register location for stock reads', () => {
     'requires a valid configured ID before trusting the returned location (%j)',
     (configuredId) => {
       const data = {
+        ...settings.data,
         configured_stock_location_id: configuredId,
         stock_location: { ...location, id: configuredId ?? locationId },
       };
@@ -332,10 +341,37 @@ describe('register location for stock reads', () => {
     },
   );
 
+  it.each([
+    { configured_sales_channel_id: undefined },
+    { configured_sales_channel_id: 'sc_other' },
+    { sales_channel: null },
+    { sales_channel: { ...channel, is_disabled: true } },
+  ])('requires the configured channel to match an active channel (%j)', (overrides) => {
+    const data = { ...settings.data, ...overrides };
+    expect(getStockLocation({ ...settings, data }, false)).toBeUndefined();
+  });
+
+  it('requires exactly one active link between the register location and its sales channel', () => {
+    const other = { ...channel, id: 'sc_other' };
+    const linked = { ...location, sales_channels: [other, channel] };
+    expect(isLocationLinkedToChannel(linked, locationId, salesChannelId)).toBe(true);
+    expect(isLocationLinkedToChannel(linked, 'sl_other', salesChannelId)).toBe(false);
+    expect(isLocationLinkedToChannel(location, locationId, salesChannelId)).toBe(false);
+  });
+
+  it.each([
+    { sales_channels: [] },
+    { sales_channels: [{ ...channel, id: 'sc_other' }] },
+    { sales_channels: [{ ...channel, is_disabled: true }] },
+    { sales_channels: [channel, channel] },
+  ])('rejects missing, disabled or ambiguous channel links (%j)', (links) => {
+    expect(isLocationLinkedToChannel({ ...location, ...links }, locationId, salesChannelId)).toBe(false);
+  });
+
   it('requires a configured location from the current settings read', () => {
     expect(getStockLocation({ ...settings, data: null }, false)).toBeUndefined();
     expect(getStockLocation({ ...settings, data: {} }, false)).toBeUndefined();
-    expect(getStockLocation(settings, false)).toEqual(location);
+    expect(getStockLocation(settings, false)).toEqual({ ...location, salesChannelId });
   });
 });
 

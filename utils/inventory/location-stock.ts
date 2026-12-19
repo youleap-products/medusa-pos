@@ -29,7 +29,11 @@ export function isCurrentStockProduct(
   );
 }
 
+type StockChannel = { id: string; is_disabled: boolean };
+
 type RegisterSettings = {
+  configured_sales_channel_id?: string | null;
+  sales_channel?: StockChannel | null;
   configured_stock_location_id?: string | null;
   stock_location?: { id: string; name: string } | null;
 } | null;
@@ -46,7 +50,27 @@ export function getStockLocation(settings: StockQuery<RegisterSettings>, isResto
     return undefined;
   }
 
-  return location?.id === configuredId ? location : undefined;
+  const salesChannelId = settings.data?.configured_sales_channel_id;
+  const channel = settings.data?.sales_channel;
+  if (!isStockId(salesChannelId) || channel?.id !== salesChannelId || channel.is_disabled !== false) {
+    return undefined;
+  }
+
+  return location?.id === configuredId ? { ...location, salesChannelId } : undefined;
+}
+
+// Setup selects channel and location separately. Their link alone cannot confirm RMS pickup eligibility.
+export function isLocationLinkedToChannel(
+  location: { id: string; sales_channels?: StockChannel[] } | null | undefined,
+  locationId: string,
+  salesChannelId: string,
+) {
+  if (location?.id !== locationId || !Array.isArray(location.sales_channels)) {
+    return false;
+  }
+
+  const links = location.sales_channels.filter((channel) => channel?.id === salesChannelId);
+  return links.length === 1 && links[0].is_disabled === false;
 }
 
 type LocationStockDisplay =

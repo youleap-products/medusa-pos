@@ -125,6 +125,7 @@ const ProductDetails: React.FC<{ animateOut: (callback?: () => void) => void }> 
     productId,
     stockSelection.status === 'matched' ? stockSelection.variantId : undefined,
     stockLocation?.id,
+    stockLocation?.salesChannelId,
   );
   const stockDisplay =
     isRestoring || settings.isFetching || productQuery.isFetching

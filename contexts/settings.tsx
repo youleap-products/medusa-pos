@@ -61,6 +61,7 @@ export const useSettings = () => {
         : undefined;
 
       return {
+        configured_sales_channel_id: sales_channel_id,
         sales_channel: sales_channel_response?.sales_channel,
         configured_stock_location_id: stock_location_id,
         stock_location: stock_location_response?.stock_location,

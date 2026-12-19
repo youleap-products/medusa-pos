@@ -1,17 +1,30 @@
 import { useAuthenticated, useMedusaSdk } from '@/contexts/auth';
-import { readMedusaLocationStock } from '@/utils/inventory/location-stock';
+import { isLocationLinkedToChannel, readMedusaLocationStock } from '@/utils/inventory/location-stock';
 import { useQuery } from '@tanstack/react-query';
 
-export function useLocationStock(productId: string, variantId?: string, locationId?: string) {
+export function useLocationStock(
+  productId: string,
+  variantId?: string,
+  locationId?: string,
+  salesChannelId?: string,
+) {
   const sdk = useMedusaSdk();
   const { medusaUrl, user } = useAuthenticated();
 
   return useQuery({
-    queryKey: ['location-stock', medusaUrl, user.id, productId, variantId, locationId],
-    enabled: !!productId && !!variantId && !!locationId,
+    queryKey: ['location-stock', medusaUrl, user.id, productId, variantId, locationId, salesChannelId],
+    enabled: !!productId && !!variantId && !!locationId && !!salesChannelId,
     retry: false,
     queryFn: async () => {
-      if (!productId || !variantId || !locationId) {
+      if (!productId || !variantId || !locationId || !salesChannelId) {
+        return { status: 'unconfirmed' } as const;
+      }
+
+      // Keep this extra relationship read local to stock. Setup and checkout use the shared settings query.
+      const { stock_location } = await sdk.admin.stockLocation.retrieve(locationId, {
+        fields: 'id,sales_channels.id,sales_channels.is_disabled',
+      });
+      if (!isLocationLinkedToChannel(stock_location, locationId, salesChannelId)) {
         return { status: 'unconfirmed' } as const;
       }
 
