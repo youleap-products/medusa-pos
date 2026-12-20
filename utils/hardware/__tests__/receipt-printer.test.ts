@@ -160,6 +160,39 @@ describe('receipt printer diagnostics', () => {
     }
   });
 
+  it.each(['service', 'command'])('keeps a native %s lookup error out of the settings screen', async (lookup) => {
+    const printer = mockPrinter(jest.fn());
+    const failLookup = () => {
+      throw new Error('native diagnostic details');
+    };
+    if (lookup === 'service') {
+      jest.mocked(getSunmiService).mockImplementationOnce(failLookup);
+    } else {
+      Object.defineProperty(printer, 'lineWrap', { get: failLookup });
+    }
+
+    const update = jest.fn();
+    const diagnostic = createHardwareDiagnostic(() => hardwareService.testPrinter(), update);
+    try {
+      await diagnostic.run();
+      expect(update).toHaveBeenLastCalledWith({
+        status: 'failed',
+        errorMessage: 'The Sunmi printer service is unavailable.',
+      });
+      expect(printer.printerInit).not.toHaveBeenCalled();
+      expect(printer.printerText).not.toHaveBeenCalled();
+      expect(printer.commitPrinterBuffer).not.toHaveBeenCalled();
+
+      const commit = jest.fn();
+      mockPrinter(commit);
+      await diagnostic.run();
+      expect(update).toHaveBeenLastCalledWith({ status: 'ok' });
+      expect(commit).toHaveBeenCalledTimes(1);
+    } finally {
+      diagnostic.clearFeedback();
+    }
+  });
+
   it('skips a partial printer bridge without rejecting the completed sale', async () => {
     const printer = mockPrinter(undefined);
 

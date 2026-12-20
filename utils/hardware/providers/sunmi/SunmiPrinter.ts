@@ -1,6 +1,30 @@
 import { PrintStatusUnknownError, type Printer, type ReceiptData } from '../../types';
 import { getSunmiService } from './sunmi-service';
 
+const printerCommands = [
+  'commitPrinterBuffer',
+  'printerInit',
+  'setAlignment',
+  'setFontSize',
+  'setFontWeight',
+  'printerText',
+  'lineWrap',
+];
+
+function getReadyPrinter() {
+  // A native getter can throw even before any command is sent. Keep its
+  // details out of the settings screen and leave the buffer untouched.
+  try {
+    const service = getSunmiService();
+    if (service && printerCommands.every((command) => typeof service[command] === 'function')) {
+      return service;
+    }
+  } catch {
+    // Treat lookup failures like a missing command.
+  }
+  throw new Error('The Sunmi printer service is unavailable.');
+}
+
 /**
  * Sunmi thermal receipt printer.
  *
@@ -12,19 +36,7 @@ import { getSunmiService } from './sunmi-service';
  */
 export class SunmiPrinter implements Printer {
   async printReceipt(data: ReceiptData, mode?: 'diagnostic'): Promise<void> {
-    const service = getSunmiService();
-    // Check every command before putting any receipt data in the native buffer.
-    if (
-      typeof service?.commitPrinterBuffer !== 'function' ||
-      typeof service.printerInit !== 'function' ||
-      typeof service.setAlignment !== 'function' ||
-      typeof service.setFontSize !== 'function' ||
-      typeof service.setFontWeight !== 'function' ||
-      typeof service.printerText !== 'function' ||
-      typeof service.lineWrap !== 'function'
-    ) {
-      throw new Error('The Sunmi printer service is unavailable.');
-    }
+    const service = getReadyPrinter();
     try {
       service.printerInit();
       this.writeHeader(service, data, mode);
