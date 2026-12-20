@@ -40,6 +40,7 @@ import {
   OrderReconciliationRequired,
   voidDraftCard,
 } from '@/utils/payment/order-completion';
+import { cardJournal } from '@/utils/payment/card-journal';
 import { paymentService } from '@/utils/payment/PaymentService';
 import { getCaspitChargeCurrencyError } from '@/utils/payment/providers/caspit/caspit-xml';
 import { checkTenderDraft, getTenderCurrencyError, parseTenderAmount } from '@/utils/payment/tender-total';
@@ -449,7 +450,7 @@ export default function CheckoutScreen() {
     setAddState('verifying');
     try {
       const recoveryMarker = orderCompletionStorage(draftOrderId);
-      await applyTenderChange(draftOrderId, recoveryMarker, tenders, async (commit) => {
+      await applyTenderChange(draftOrderId, cardJournal.guardMarker(draftOrderId, recoveryMarker, tenders), tenders, async (commit) => {
         const check = await checkTenderDraft(
           { id: draftOrderId, totalMinorUnits: orderTotalAgorot, currencyCode: draftCurrencyCode },
           async () => {
@@ -487,7 +488,13 @@ export default function CheckoutScreen() {
         const result = await chargeDraftCard(
           recoveryMarker,
           () => checkoutFocus.current === focus
-            ? paymentService.charge({ amount, orderId: shortenXfield(draftOrderId) })
+            ? cardJournal.tender(
+                draftOrderId,
+                tenders.flatMap((t) => t.caspit_uid ? [t.caspit_uid] : []),
+                amount,
+                'card',
+                () => checkoutFocus.current === focus,
+              )
             : Promise.resolve(null),
           (approved) => {
             if (checkoutFocus.current !== focus) throw new OrderReconciliationRequired();
@@ -534,7 +541,7 @@ export default function CheckoutScreen() {
       removing.current = true;
       try {
         const recoveryMarker = orderCompletionStorage(draftOrderId);
-        await applyTenderChange(draftOrderId, recoveryMarker, tenders, async (commit) => {
+        await applyTenderChange(draftOrderId, cardJournal.guardMarker(draftOrderId, recoveryMarker, tenders), tenders, async (commit) => {
           if (checkoutFocus.current !== focus) return;
           if (tender.method === 'cash') {
             commit(() => removeTender(tender.id));
@@ -554,6 +561,7 @@ export default function CheckoutScreen() {
                   tranType: '1',
                 }),
               );
+              if (tender.caspit_uid) await cardJournal.clearedVoid(draftOrderId, tender.caspit_uid);
             },
             () => {
               if (checkoutFocus.current !== focus) throw new OrderReconciliationRequired();

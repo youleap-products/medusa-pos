@@ -1,4 +1,5 @@
 import {
+  OrderReconciliationRequired,
   cancelDraftCheckout,
   createOrderCompletion,
   editDraftCheckout,
@@ -6,6 +7,7 @@ import {
   requireDraftOrderForCompletion,
 } from '@/utils/payment/order-completion';
 import { pendingOrderCompletionQuery } from '@/utils/payment/order-completion-query';
+import { cardJournal } from '@/utils/payment/card-journal';
 import { recordPayments } from '@/utils/payment/safety';
 import { validateTenderCurrency, validateTenderTotal } from '@/utils/payment/tender-total';
 import { useMedusaSdk } from '@/contexts/auth';
@@ -90,7 +92,11 @@ const useGuardedDraftOrderEdit = () => {
 
   return async <T,>(edit: (draftOrderId: string) => Promise<T>): Promise<T> => {
     const draftOrderId = await getOrSetDraftOrderId();
-    return editDraftCheckout(draftOrderId, orderCompletionStorage(draftOrderId), () => edit(draftOrderId));
+    return editDraftCheckout(
+      draftOrderId,
+      cardJournal.guardMarker(draftOrderId, orderCompletionStorage(draftOrderId)),
+      () => edit(draftOrderId),
+    );
   };
 };
 
@@ -152,7 +158,7 @@ export const useCancelDraftOrder = (options?: Omit<UseMutationOptions<void>, 'mu
 
       await cancelDraftCheckout(
         draftOrderId,
-        orderCompletionStorage(draftOrderId),
+        cardJournal.guardMarker(draftOrderId, orderCompletionStorage(draftOrderId)),
         () => sdk.admin.draftOrder.delete(draftOrderId),
         () => draftOrderStorage.clearIfCurrent(draftOrderId),
       );
@@ -614,6 +620,7 @@ export const useCompleteDraftOrder = (
 
       await orderCompletion(
         async () => {
+          if (!(await cardJournal.matches(draftOrderId, tenders))) throw new OrderReconciliationRequired();
           const draftResponse = await sdk.admin.draftOrder.retrieve(draftOrderId, {
             fields:
               '+currency_code,+tax_total,+discount_total,+subtotal,+total,+items.variant.options.*,+items.variant.options.option.*,+items.variant.inventory_quantity,+customer.*,+customer.addresses.*',
@@ -709,6 +716,8 @@ export const useCompleteDraftOrder = (
 
           const completion = await sdk.admin.order.complete(orderId, {});
           requireCompletedOrder(orderId, completion);
+          // Journal cleanup may never turn a confirmed sale into a retry.
+          await cardJournal.completed(draftOrderId).catch(() => {});
           // Keep the cart reachable while the payment outcome is uncertain.
           // Clear only this cart, since another draft may have since opened.
           try {
