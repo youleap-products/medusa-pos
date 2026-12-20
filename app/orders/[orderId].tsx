@@ -8,6 +8,7 @@ import { Dialog } from '@/components/ui/Dialog';
 import { FulfillmentStatus, OrderStatus, PaymentStatus } from '@/components/ui/OrderStatus';
 import { Text } from '@/components/ui/Text';
 import { useSettings } from '@/contexts/settings';
+import { PickupUnconfirmedError } from '@/utils/fulfillment/pickup';
 import { AdminOrder, AdminOrderLineItem } from '@medusajs/types';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import React from 'react';
@@ -215,13 +216,21 @@ const RefundSection: React.FC<{ order: AdminOrder; currency: string }> = ({ orde
   );
 };
 
-type FulfillState = 'idle' | 'confirm' | 'processing' | 'success' | 'error';
+type FulfillState = 'idle' | 'confirm' | 'processing' | 'success' | 'error' | 'unconfirmed';
 
 const FulfillmentSection: React.FC<{ order: AdminOrder }> = ({ order }) => {
   const [state, setState] = React.useState<FulfillState>('idle');
   const [errorMessage, setErrorMessage] = React.useState('');
 
   const fulfillOrder = useFulfillOrder();
+  const location = useSettings().data?.stock_location;
+  const [confirmedLocationId, setConfirmedLocationId] = React.useState<string>();
+  const submitting = React.useRef(false);
+
+  const openConfirmation = () => {
+    setConfirmedLocationId(location?.id);
+    setState('confirm');
+  };
 
   const unfulfilledQty =
     order.items?.reduce((acc, item) => acc + item.quantity - (item.detail?.fulfilled_quantity ?? 0), 0) ?? 0;
@@ -229,14 +238,19 @@ const FulfillmentSection: React.FC<{ order: AdminOrder }> = ({ order }) => {
   if (unfulfilledQty === 0) return null;
 
   const handleConfirm = () => {
+    if (submitting.current) return;
+    submitting.current = true;
     setState('processing');
     fulfillOrder.mutate(
-      { order },
+      { order, confirmedLocationId },
       {
         onSuccess: () => setState('success'),
         onError: (err) => {
           setErrorMessage(err.message ?? 'Fulfillment failed');
-          setState('error');
+          setState(err instanceof PickupUnconfirmedError ? 'unconfirmed' : 'error');
+        },
+        onSettled: () => {
+          submitting.current = false;
         },
       },
     );
@@ -245,7 +259,7 @@ const FulfillmentSection: React.FC<{ order: AdminOrder }> = ({ order }) => {
   return (
     <>
       <View className="mt-4">
-        <Button onPress={() => setState('confirm')}>Mark as Fulfilled</Button>
+        <Button onPress={openConfirmation}>Mark as Fulfilled</Button>
       </View>
 
       <Dialog
@@ -256,14 +270,19 @@ const FulfillmentSection: React.FC<{ order: AdminOrder }> = ({ order }) => {
       >
         <View className="gap-4">
           <Text className="text-sm text-gray-300">
-            This will mark all {unfulfilledQty} item{unfulfilledQty !== 1 ? 's' : ''} as fulfilled and shipped. The
-            customer is taking the items now.
+            {confirmedLocationId && confirmedLocationId === location?.id
+              ? `Confirm pickup of ${unfulfilledQty} item(s) at ${location?.name || confirmedLocationId}.`
+              : 'Stock location missing or changed. Close this dialog and check register settings.'}
           </Text>
           <View className="flex-row gap-3">
             <Button variant="outline" className="flex-1" onPress={() => setState('idle')}>
               Cancel
             </Button>
-            <Button className="flex-1" onPress={handleConfirm}>
+            <Button
+              className="flex-1"
+              disabled={!confirmedLocationId || confirmedLocationId !== location?.id}
+              onPress={handleConfirm}
+            >
               Confirm
             </Button>
           </View>
@@ -283,21 +302,27 @@ const FulfillmentSection: React.FC<{ order: AdminOrder }> = ({ order }) => {
 
       <Dialog visible={state === 'success'} title="Fulfilled" onClose={() => setState('idle')}>
         <View className="gap-4">
-          <InfoBanner colorScheme="success">Order fulfilled and shipped successfully.</InfoBanner>
+          <InfoBanner colorScheme="success">Order fulfillment recorded.</InfoBanner>
           <Button onPress={() => setState('idle')}>Close</Button>
         </View>
       </Dialog>
 
-      <Dialog visible={state === 'error'} title="Fulfillment Failed" onClose={() => setState('idle')}>
+      <Dialog
+        visible={state === 'error' || state === 'unconfirmed'}
+        title={state === 'unconfirmed' ? 'Check fulfillment status' : 'Fulfillment Failed'}
+        onClose={() => setState('idle')}
+      >
         <View className="gap-4">
           <InfoBanner colorScheme="error">{errorMessage}</InfoBanner>
           <View className="flex-row gap-3">
             <Button variant="outline" className="flex-1" onPress={() => setState('idle')}>
               Close
             </Button>
-            <Button className="flex-1" onPress={() => setState('confirm')}>
-              Try Again
-            </Button>
+            {state === 'error' && (
+              <Button className="flex-1" onPress={openConfirmation}>
+                Try Again
+              </Button>
+            )}
           </View>
         </View>
       </Dialog>
