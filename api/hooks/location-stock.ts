@@ -67,7 +67,7 @@ export function useLocationStock(
         async (inventoryItemId, configuredLocationId) => {
           const { inventory_levels, count } = await sdk.admin.inventoryItem.listLevels(inventoryItemId, {
             location_id: configuredLocationId,
-            fields: 'inventory_item_id,location_id,available_quantity',
+            fields: 'inventory_item_id,location_id,stocked_quantity,reserved_quantity,available_quantity',
             limit: 2,
           });
           return count === 1 ? inventory_levels : [];

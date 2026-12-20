@@ -175,7 +175,10 @@ export function resolveStockVariant(
 type InventoryVariant = Pick<AdminProductVariant, 'id' | 'product_id' | 'manage_inventory' | 'inventory_items'> & {
   options?: StockVariantOption[] | null;
 };
-type LocationLevel = Pick<AdminInventoryLevel, 'inventory_item_id' | 'location_id' | 'available_quantity'>;
+type LocationLevel = Pick<
+  AdminInventoryLevel,
+  'inventory_item_id' | 'location_id' | 'available_quantity' | 'stocked_quantity' | 'reserved_quantity'
+>;
 
 const unconfirmed = { status: 'unconfirmed' } as const;
 
@@ -186,12 +189,25 @@ function decimalParts(value: number) {
   return { digits: whole + fraction, scale: fraction.length - Number(exponent) };
 }
 
-function completeUnits(available: number, required: number): number | null {
-  const stock = decimalParts(Math.max(0, available));
-  const component = decimalParts(required);
-  const scale = Math.max(0, stock.scale, component.scale);
-  const stockUnits = Number(stock.digits + '0'.repeat(scale - stock.scale));
-  const componentUnits = Number(component.digits + '0'.repeat(scale - component.scale));
+function scaledQuantities(...values: number[]) {
+  const parts = values.map(decimalParts);
+  const scale = Math.max(0, ...parts.map((part) => part.scale));
+  return parts.map((part) => Number(part.digits + '0'.repeat(scale - part.scale)));
+}
+
+function completeUnits(level: LocationLevel, required: number): number | null {
+  const { stocked_quantity: stocked, reserved_quantity: reserved, available_quantity: available } = level;
+  if (available === null || ![stocked, reserved, available].every(Number.isFinite) || reserved < 0) {
+    return null;
+  }
+
+  // Cross-check the location balance used by RMS. Medusa's available quantity already excludes reservations.
+  const [onHand, held, net] = scaledQuantities(stocked, reserved, available);
+  if (![onHand, held, net].every(Number.isSafeInteger) || onHand - held !== net) {
+    return null;
+  }
+
+  const [stockUnits, componentUnits] = scaledQuantities(Math.max(0, available), required);
   if (!Number.isSafeInteger(stockUnits) || !Number.isSafeInteger(componentUnits)) {
     return null;
   }
@@ -249,17 +265,11 @@ export async function readMedusaLocationStock(
   const units = await Promise.all(
     Array.from(requirements, async ([inventoryItemId, quantity]) => {
       const [level, ...otherLevels] = await listLevels(inventoryItemId, locationId);
-      if (
-        otherLevels.length ||
-        level?.location_id !== locationId ||
-        level.inventory_item_id !== inventoryItemId ||
-        typeof level.available_quantity !== 'number' ||
-        !Number.isFinite(level.available_quantity)
-      ) {
+      if (otherLevels.length || level?.location_id !== locationId || level.inventory_item_id !== inventoryItemId) {
         return null;
       }
 
-      return completeUnits(level.available_quantity, quantity);
+      return completeUnits(level, quantity);
     }),
   );
 

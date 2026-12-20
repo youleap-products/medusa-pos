@@ -30,6 +30,8 @@ const variant = {
 const level = (itemId: string, availableQuantity: number | null, atLocation = locationId) => ({
   inventory_item_id: itemId,
   location_id: atLocation,
+  stocked_quantity: Math.max(0, availableQuantity ?? 0),
+  reserved_quantity: Math.max(0, -(availableQuantity ?? 0)),
   available_quantity: availableQuantity,
 });
 
@@ -44,6 +46,45 @@ describe('Medusa stock for a register location', () => {
       ['item_a', locationId],
       ['item_b', locationId],
     ]);
+  });
+
+  it.each([
+    { stocked_quantity: 8, reserved_quantity: 2 },
+    { stocked_quantity: 10, reserved_quantity: 1 },
+    { stocked_quantity: 7, reserved_quantity: -1 },
+    { stocked_quantity: null },
+    { reserved_quantity: undefined },
+    { reserved_quantity: '0' },
+  ])('withholds the entire kit when a location balance cannot be verified (%j)', async (change) => {
+    const invalid = JSON.parse(JSON.stringify({ ...level('item_a', 8), ...change }));
+    await expect(
+      readMedusaLocationStock(
+        productId,
+        variantId,
+        locationId,
+        {},
+        async () => [variant],
+        async (id) => (id === 'item_a' ? [invalid] : [level(id, 8)]),
+      ),
+    ).resolves.toEqual({ status: 'unconfirmed' });
+  });
+
+  it.each([
+    [8, 2, 6, 2, 3],
+    [0.3, 0.1, 0.2, 0.1, 2],
+    [4, 4, 0, 1, 0],
+  ])('checks %s stocked minus %s reserved once', async (stocked, reserved, available, size, units) => {
+    const singleComponent = { ...variant, inventory_items: [itemLink('item_a', size)] };
+    await expect(
+      readMedusaLocationStock(
+        productId,
+        variantId,
+        locationId,
+        {},
+        async () => [singleComponent],
+        async (id) => [{ ...level(id, available), stocked_quantity: stocked, reserved_quantity: reserved }],
+      ),
+    ).resolves.toEqual({ status: 'reported', units });
   });
 
   it.each([
