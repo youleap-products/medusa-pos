@@ -8,6 +8,7 @@ import { useQuery } from '@tanstack/react-query';
 
 export function useLocationStock(
   productId: string,
+  productTitle: string,
   selection: Record<string, string>,
   variantId?: string,
   location?: { id: string; name: string; salesChannelId: string },
@@ -23,13 +24,14 @@ export function useLocationStock(
       medusaUrl,
       user.id,
       productId,
+      productTitle,
       variantId,
       selection,
       locationId,
       salesChannelId,
       locationName,
     ],
-    enabled: !!productId && !!variantId && !!locationId && !!salesChannelId && !!locationName,
+    enabled: !!productId && !!productTitle && !!variantId && !!locationId && !!salesChannelId && !!locationName,
     retry: false,
     queryFn: async () => {
       if (!productId || !variantId || !locationId || !salesChannelId || !locationName) {
@@ -41,7 +43,7 @@ export function useLocationStock(
         sdk.admin.stockLocation.retrieve(locationId, {
           fields: 'id,name,sales_channels.id,sales_channels.is_disabled',
         }),
-        isStockProductInChannel(productId, salesChannelId, (query) => sdk.admin.product.list(query)),
+        isStockProductInChannel(productId, salesChannelId, (query) => sdk.admin.product.list(query), productTitle),
       ]);
       if (!inChannel || !isLocationLinkedToChannel(stock_location, locationId, salesChannelId, locationName)) {
         return { status: 'unconfirmed' } as const;

@@ -29,6 +29,7 @@ export function isCurrentStockProduct(
   );
 }
 
+type StockProduct = { id: string; title?: string };
 type StockChannel = { id: string; is_disabled: boolean };
 
 type RegisterSettings = {
@@ -82,15 +83,23 @@ export function isLocationLinkedToChannel(
 export async function isStockProductInChannel(
   productId: string,
   salesChannelId: string,
-  listProducts: (query: AdminProductListParams) => Promise<{ products: { id: string }[]; count: number }>,
+  listProducts: (query: AdminProductListParams) => Promise<{ products: StockProduct[]; count: number }>,
+  productTitle: string,
 ) {
+  if (typeof productTitle !== 'string' || !productTitle.trim()) {
+    return false;
+  }
+
   const { products, count } = await listProducts({
     id: [productId],
     sales_channel_id: salesChannelId,
-    fields: 'id',
+    fields: 'id,title',
     limit: 2,
   });
-  return count === 1 && products.length === 1 && products[0]?.id === productId;
+  // Do not label a live count with a stale product name after a catalog edit.
+  return (
+    count === 1 && products.length === 1 && products[0]?.id === productId && products[0].title === productTitle
+  );
 }
 
 type LocationStockDisplay =

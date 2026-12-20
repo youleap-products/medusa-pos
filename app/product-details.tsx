@@ -123,6 +123,7 @@ const ProductDetails: React.FC<{ animateOut: (callback?: () => void) => void }> 
   const stockLocation = getStockLocation(settings, isRestoring);
   const locationStock = useLocationStock(
     productId,
+    product?.title ?? '',
     selectedOptions,
     stockSelection.status === 'matched' ? stockSelection.variantId : undefined,
     stockLocation,
@@ -201,7 +202,7 @@ const ProductDetails: React.FC<{ animateOut: (callback?: () => void) => void }> 
         {/* Product info - full width on mobile, half width on tablet */}
         <View className="md:flex-1">
           <View className="mb-4 flex-row items-center justify-between">
-            <Text className="text-xl">{productName}</Text>
+            <Text className="text-xl">{product?.title || productName}</Text>
             {price && (
               <View className="flex-row">
                 {/* TODO: show discounted price */}

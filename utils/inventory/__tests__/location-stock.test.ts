@@ -335,21 +335,35 @@ describe('stock variant selection', () => {
 
 describe('stock product in the register channel', () => {
   const channelId = 'sc_register';
-  const product = { id: productId };
+  const product = { id: productId, title: 'Blue shirt' };
 
   it('checks the exact product in the register channel even for an open product page', async () => {
     const list = jest.fn(async () => ({ products: [product], count: 1 }));
-    await expect(isStockProductInChannel(productId, channelId, list)).resolves.toBe(true);
-    expect(list.mock.calls).toEqual([[{ id: [productId], sales_channel_id: channelId, fields: 'id', limit: 2 }]]);
+    await expect(isStockProductInChannel(productId, channelId, list, product.title)).resolves.toBe(true);
+    expect(list.mock.calls).toEqual([[{ id: [productId], sales_channel_id: channelId, fields: 'id,title', limit: 2 }]]);
+  });
+
+  it('withholds a count under the old product name until the page refreshes', async () => {
+    const renamed = { ...product, title: 'Red shirt' };
+    const list = async () => ({ products: [renamed], count: 1 });
+    await expect(isStockProductInChannel(productId, channelId, list, product.title)).resolves.toBe(false);
+    await expect(isStockProductInChannel(productId, channelId, list, renamed.title)).resolves.toBe(true);
+  });
+
+  it.each(['', '   '])('rejects a missing display title (%j) before looking up stock', async (title) => {
+    const list = jest.fn(async () => ({ products: [{ ...product, title }], count: 1 }));
+    await expect(isStockProductInChannel(productId, channelId, list, title)).resolves.toBe(false);
+    expect(list).not.toHaveBeenCalled();
   });
 
   it.each([
     { products: [], count: 0 },
-    { products: [{ id: 'prod_other' }], count: 1 },
+    { products: [{ id: productId }], count: 1 },
+    { products: [{ ...product, id: 'prod_other' }], count: 1 },
     { products: [product], count: 2 },
     { products: [product, product], count: 1 },
   ])('withholds stock for a missing, mismatched or ambiguous channel product (%j)', async (page) => {
-    await expect(isStockProductInChannel(productId, channelId, async () => page)).resolves.toBe(false);
+    await expect(isStockProductInChannel(productId, channelId, async () => page, product.title)).resolves.toBe(false);
   });
 });
 
