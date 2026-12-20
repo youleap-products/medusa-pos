@@ -122,15 +122,21 @@ describe('receipt printer diagnostics', () => {
     expect(commitPrinterBuffer).toHaveBeenCalledTimes(1);
   });
 
-  it('avoids buffering receipt text if the final line wrap command is missing', async () => {
-    const commitPrinterBuffer = jest.fn();
-    const printer = mockPrinter(commitPrinterBuffer);
-    Reflect.deleteProperty(printer, 'lineWrap');
+  it.each([
+    'printerInit',
+    'setAlignment',
+    'setFontSize',
+    'setFontWeight',
+    'printerText',
+    'lineWrap',
+  ])('dispatches no commands if the bridge lacks %s', async (command) => {
+    const printer = mockPrinter(jest.fn());
+    Reflect.deleteProperty(printer, command);
 
     await expect(hardwareService.testPrinter()).rejects.toThrow('service is unavailable');
-    expect(printer.printerInit).not.toHaveBeenCalled();
-    expect(printer.printerText).not.toHaveBeenCalled();
-    expect(commitPrinterBuffer).not.toHaveBeenCalled();
+    for (const remaining of Object.values(printer)) {
+      expect(remaining).not.toHaveBeenCalled();
+    }
   });
 
   it('skips a partial printer bridge without rejecting the completed sale', async () => {
@@ -142,13 +148,17 @@ describe('receipt printer diagnostics', () => {
   });
 
   it('surfaces a failed dispatch without leaking the native error text', async () => {
-    jest.mocked(getSunmiService).mockReturnValue({
-      commitPrinterBuffer: jest.fn(),
-      printerInit: () => {
-        throw new Error('native diagnostic details');
-      },
+    const printer = mockPrinter(jest.fn());
+    printer.printerInit.mockImplementationOnce(() => {
+      throw new Error('native diagnostic details');
     });
-    await expect(hardwareService.testPrinter()).rejects.toThrow('Could not send the receipt to the Sunmi printer.');
+
+    await expect(hardwareService.testPrinter()).rejects.toThrow(
+      new Error('Could not send the receipt to the Sunmi printer.'),
+    );
+    expect(printer.printerInit).toHaveBeenCalledTimes(1);
+    expect(printer.printerText).not.toHaveBeenCalled();
+    expect(printer.commitPrinterBuffer).not.toHaveBeenCalled();
   });
 
   it('dispatches the hardware test even when sale printing is disabled', async () => {
