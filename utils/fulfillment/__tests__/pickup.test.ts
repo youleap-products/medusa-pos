@@ -1,4 +1,4 @@
-import { PickupUnconfirmedError, submitPickup } from '../pickup';
+import { PickupUnconfirmedError, preparePickupItems, submitPickup } from '../pickup';
 
 function requestFor(orderId: string, writes: string[]) {
   return {
@@ -84,4 +84,34 @@ test('an uncertain result blocks replay by a new caller in the same runtime', as
   ).rejects.toThrow(PickupUnconfirmedError);
   await expect(submitPickup(requestFor('timeout', writes))).rejects.toThrow(PickupUnconfirmedError);
   expect(writes).toEqual(['A']);
+});
+
+test('a successful pickup blocks replay from stale reads, even if the ordered quantity grows', () => {
+  const lines = [{ id: 'a', quantity: 3, detail: { fulfilled_quantity: 1 } }];
+  const pickup = preparePickupItems('stale-success', lines);
+  expect(pickup.items).toEqual([{ id: 'a', quantity: 2 }]);
+  pickup.acknowledge();
+  expect(() => preparePickupItems('stale-success', lines)).toThrow(PickupUnconfirmedError);
+  expect(() => preparePickupItems('stale-success', [{ id: 'a', quantity: 4 }])).toThrow(PickupUnconfirmedError);
+  const fresh = [{ id: 'a', quantity: 4, detail: { fulfilled_quantity: 3 } }];
+  expect(preparePickupItems('stale-success', fresh).items).toEqual([{ id: 'a', quantity: 1 }]);
+});
+
+test('preparation alone does not count a pickup and orders are isolated', () => {
+  const lines = [{ id: 'a', quantity: 1 }];
+  preparePickupItems('prepared', lines);
+  preparePickupItems('prepared', lines).acknowledge();
+  expect(preparePickupItems('other', lines).items).toEqual([{ id: 'a', quantity: 1 }]);
+  expect(() => preparePickupItems('prepared', [{ ...lines[0], detail: { fulfilled_quantity: 1 } }])).toThrow(
+    'No items left to fulfill',
+  );
+});
+
+test('one stale line holds back the entire request and a repeated write cannot lose an earlier receipt', () => {
+  const first = { id: 'a', quantity: 1 };
+  const second = { id: 'b', quantity: 1 };
+  preparePickupItems('lines', [first]).acknowledge();
+  expect(() => preparePickupItems('lines', [second, first])).toThrow(PickupUnconfirmedError);
+  preparePickupItems('lines', [{ ...first, detail: { fulfilled_quantity: 1 } }, second]).acknowledge();
+  expect(() => preparePickupItems('lines', [first])).toThrow(PickupUnconfirmedError);
 });

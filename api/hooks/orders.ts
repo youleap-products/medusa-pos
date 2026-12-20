@@ -1,6 +1,6 @@
 import { useMedusaSdk } from '@/contexts/auth';
 import { useSettings } from '@/contexts/settings';
-import { submitPickup } from '@/utils/fulfillment/pickup';
+import { preparePickupItems, submitPickup } from '@/utils/fulfillment/pickup';
 import { settingsStorage } from '@/utils/storage';
 import { showErrorToast } from '@/utils/errors';
 import { paymentService } from '@/utils/payment/PaymentService';
@@ -188,18 +188,11 @@ export const useFulfillOrder = (
             fields: '+items.*,+items.detail.*,+metadata',
           });
           if (order.id !== cachedOrder.id) throw new Error('Order changed. Check the order before pickup.');
-          const items = order.items
-            ?.map((item) => ({
-              id: item.id,
-              quantity: item.quantity - (item.detail?.fulfilled_quantity ?? 0),
-            }))
-            .filter((item) => item.quantity > 0);
-
-          if (!items?.length) throw new Error('No items left to fulfill');
+          const { items, acknowledge } = preparePickupItems(order.id, order.items ?? []);
 
           const shippingOptionId = order.metadata?.pos_shipping_option_id;
-          return (locationId: string) =>
-            sdk.admin.order.createFulfillment(order.id, {
+          return async (locationId: string) => {
+            await sdk.admin.order.createFulfillment(order.id, {
               items,
               location_id: locationId,
               ...(typeof shippingOptionId === 'string' && shippingOptionId
@@ -207,6 +200,8 @@ export const useFulfillOrder = (
                 : {}),
               no_notification: true,
             });
+            acknowledge();
+          };
         },
       }),
     ...options,

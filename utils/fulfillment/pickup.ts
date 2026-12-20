@@ -43,3 +43,38 @@ export async function submitPickup(request: PickupRequest): Promise<void> {
     pending.delete(orderId);
   }
 }
+
+type PickupLine = {
+  id: string;
+  quantity: number;
+  detail?: { fulfilled_quantity?: number | null } | null;
+};
+
+// A successful write can reach the register before the new quantities reach a
+// subsequent order read. Keep the per-line high-water marks across screens.
+const acknowledged = new Map<string, Map<string, number>>();
+
+export function preparePickupItems(orderId: string, lines: PickupLine[]) {
+  const previous = acknowledged.get(orderId);
+  const items: { id: string; quantity: number }[] = [];
+  const next = new Map<string, number>(previous);
+  for (const line of lines) {
+    const fulfilled = line.detail?.fulfilled_quantity ?? 0;
+    if (fulfilled < (previous?.get(line.id) ?? 0)) {
+      throw new PickupUnconfirmedError();
+    }
+    const quantity = line.quantity - fulfilled;
+    if (quantity > 0) {
+      items.push({ id: line.id, quantity });
+      next.set(line.id, line.quantity);
+    }
+  }
+  if (!items.length) throw new Error('No items left to fulfill');
+
+  return {
+    items,
+    acknowledge: () => {
+      acknowledged.set(orderId, next);
+    },
+  };
+}
