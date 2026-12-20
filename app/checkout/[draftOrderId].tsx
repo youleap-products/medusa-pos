@@ -22,6 +22,7 @@ import { UserRoundPlus } from '@/components/icons/user-round-plus';
 import { X } from '@/components/icons/x';
 import { InfoBanner } from '@/components/InfoBanner';
 import { CheckoutSkeleton } from '@/components/skeletons/CheckoutSkeleton';
+import { LinePrice, PriceBreakdown } from '@/components/SourcePrice';
 import { SwipeableListItem } from '@/components/SwipeableListItem';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
@@ -29,6 +30,7 @@ import { Layout } from '@/components/ui/Layout';
 import { Text } from '@/components/ui/Text';
 import { useSettings } from '@/contexts/settings';
 import { paymentService } from '@/utils/payment/PaymentService';
+import { sameDraftPrice } from '@/utils/payment/source-price';
 import { shortenXfield } from '@/utils/payment/xfield';
 import { hardwareService } from '@/utils/hardware/HardwareService';
 import { formatDate } from '@/utils/date';
@@ -36,6 +38,7 @@ import { useTenders, type Tender, type TenderMethod } from '@/hooks/useTenders';
 import { useShippingOptions } from '@/api/hooks/shipping-options';
 import { AdminDraftOrder, AdminOrderLineItem, AdminPromotion } from '@medusajs/types';
 import { FlashList, ListRenderItem } from '@shopify/flash-list';
+import { useIsMutating } from '@tanstack/react-query';
 import { router, useLocalSearchParams, usePathname } from 'expo-router';
 import React from 'react';
 import { ActivityIndicator, Image, Pressable, TextInput, TouchableOpacity, View } from 'react-native';
@@ -51,9 +54,11 @@ interface PaymentError {
 
 // ─── Cart item (left panel) ───────────────────────────────────────────────────
 
-const DraftOrderItem: React.FC<{ item: AdminOrderLineItem }> = ({ item }) => {
-  const settings = useSettings();
-  const draftOrder = useCurrentDraftOrder();
+const DraftOrderItem: React.FC<{
+  item: AdminOrderLineItem;
+  currency?: string;
+  updating: boolean;
+}> = ({ item, currency, updating }) => {
   const thumbnail = item.thumbnail || item.product?.thumbnail || item.product?.images?.[0]?.url;
 
   return (
@@ -75,13 +80,7 @@ const DraftOrderItem: React.FC<{ item: AdminOrderLineItem }> = ({ item }) => {
         )}
         <Text className="text-sm text-gray-400">× {item.quantity}</Text>
       </View>
-      <Text className="ml-auto">
-        {(item.unit_price * item.quantity).toLocaleString('en-US', {
-          style: 'currency',
-          currency: draftOrder.data?.draft_order.region?.currency_code || settings.data?.region?.currency_code,
-          currencyDisplay: 'narrowSymbol',
-        })}
-      </Text>
+      <LinePrice item={item} currency={currency} updating={updating} />
     </View>
   );
 };
@@ -105,7 +104,8 @@ const CustomerBadge: React.FC<{ customer: AdminDraftOrder['customer'] }> = ({ cu
     );
   }
 
-  const customerName = [customer.first_name, customer.last_name].filter(Boolean).join(' ') || customer.email;
+  const customerName =
+    customer.company_name || [customer.first_name, customer.last_name].filter(Boolean).join(' ') || customer.email;
 
   return (
     <SwipeableListItem
@@ -150,14 +150,16 @@ const addPromotionFormSchema = z.object({
 interface PromotionBadgeProps {
   onAddPromotion: (code: string) => void;
   isAddingPromotion: boolean;
+  disabled: boolean;
 }
 
-const PromotionBadge: React.FC<PromotionBadgeProps> = ({ onAddPromotion, isAddingPromotion }) => {
+const PromotionBadge: React.FC<PromotionBadgeProps> = ({ onAddPromotion, isAddingPromotion, disabled }) => {
   const [isDialogOpen, setIsDialogOpen] = React.useState(false);
 
   return (
     <>
       <Button
+        disabled={disabled}
         onPress={() => setIsDialogOpen(true)}
         variant="outline"
         icon={<Tag size={16} />}
@@ -169,6 +171,7 @@ const PromotionBadge: React.FC<PromotionBadgeProps> = ({ onAddPromotion, isAddin
         <Form
           schema={addPromotionFormSchema}
           onSubmit={(data, form) => {
+            if (disabled) return;
             onAddPromotion(data.promotionCode);
             form.reset();
             setIsDialogOpen(false);
@@ -188,7 +191,7 @@ const PromotionBadge: React.FC<PromotionBadgeProps> = ({ onAddPromotion, isAddin
             <Button variant="outline" className="flex-1" onPress={() => setIsDialogOpen(false)}>
               Cancel
             </Button>
-            <FormButton className="flex-1" isPending={isAddingPromotion}>
+            <FormButton className="flex-1" isPending={isAddingPromotion} disabled={disabled}>
               Apply
             </FormButton>
           </View>
@@ -347,7 +350,7 @@ export default function CheckoutScreen() {
   );
 
   const currencyCode =
-    draftOrder.data?.region?.currency_code || settings.data?.region?.currency_code;
+    draftOrder.data?.currency_code || draftOrder.data?.region?.currency_code || settings.data?.region?.currency_code;
 
   /** Format an agorot/cents integer as a localized currency string. */
   const fmt = React.useCallback(
@@ -510,9 +513,20 @@ export default function CheckoutScreen() {
     );
   }, [isSettled, tenders, shippingOptionId, completeOrder, buildReceiptData]);
 
+  const mutations = useIsMutating({ mutationKey: ['draft-order'] });
+  const updating = mutations > 0 || draftOrder.isFetching || currentDraftOrder.isFetching;
+  const pricesMatch = React.useMemo(
+    () =>
+      !currentDraftOrder.isError &&
+      !currentDraftOrder.isPaused &&
+      !draftOrder.isPaused &&
+      sameDraftPrice(draftOrder.data, currentDraftOrder.data?.draft_order),
+    [draftOrder.data, draftOrder.isPaused, currentDraftOrder.data, currentDraftOrder.isError, currentDraftOrder.isPaused],
+  );
+  const pricesReady = !updating && pricesMatch;
   const renderItem = React.useCallback<ListRenderItem<AdminOrderLineItem>>(
-    ({ item }) => <DraftOrderItem item={item} />,
-    [],
+    ({ item }) => <DraftOrderItem item={item} currency={currencyCode} updating={updating} />,
+    [currencyCode, updating],
   );
 
   const isDraftOrder = draftOrder.data?.status === 'draft';
@@ -578,6 +592,7 @@ export default function CheckoutScreen() {
           </View>
           <FlashList
             data={draftOrder.data.items}
+            extraData={updating}
             renderItem={renderItem}
             ItemSeparatorComponent={() => <View className="h-px mx-5 bg-gray-200" />}
             contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 20 }}
@@ -591,13 +606,15 @@ export default function CheckoutScreen() {
           ) : addState === 'failed' ? (
             <FailedOverlay
               error={addError}
-              onRetry={handleAddTender}
+              onRetry={pricesReady ? handleAddTender : dismissAddFailure}
               onCancel={dismissAddFailure}
             />
           ) : (
             <View className="flex-1 p-5">
               {/* Customer */}
-              <CustomerBadge customer={currentDraftOrder.data?.draft_order.customer ?? undefined} />
+              <View pointerEvents={pricesReady ? 'auto' : 'none'}>
+                <CustomerBadge customer={draftOrder.data.customer ?? undefined} />
+              </View>
 
               {/* Shipping method — optional. POS sales are usually pickup, so
                   this stays unselected by default; pick one only when the
@@ -626,9 +643,10 @@ export default function CheckoutScreen() {
               {/* Promotions */}
               <PromotionBadge
                 onAddPromotion={(code) => addPromotion.mutate(code)}
+                disabled={!pricesReady}
                 isAddingPromotion={addPromotion.isPending}
               />
-              {promotionItems.map((p) => (
+              {pricesReady && promotionItems.map((p) => (
                 <PromotionItem
                   key={p.id}
                   item={p}
@@ -639,33 +657,19 @@ export default function CheckoutScreen() {
                 />
               ))}
 
-              {/* Totals */}
               <View className="mt-4 gap-2 border-t border-gray-200 pt-4">
-                <View className="flex-row justify-between">
-                  <Text className="text-sm text-gray-400">Taxes</Text>
-                  <Text className="text-sm text-gray-400">
-                    {(draftOrder.data.tax_total ?? 0).toLocaleString('en-US', {
-                      style: 'currency', currency: currencyCode, currencyDisplay: 'narrowSymbol',
-                    })}
-                  </Text>
-                </View>
-                <View className="flex-row justify-between">
-                  <Text className="text-sm text-gray-400">Subtotal</Text>
-                  <Text className="text-sm text-gray-400">
-                    {(draftOrder.data.subtotal ?? 0).toLocaleString('en-US', {
-                      style: 'currency', currency: currencyCode, currencyDisplay: 'narrowSymbol',
-                    })}
-                  </Text>
-                </View>
-                {typeof draftOrder.data.discount_total === 'number' && draftOrder.data.discount_total > 0 && (
-                  <View className="flex-row justify-between">
-                    <Text className="text-sm text-gray-400">Discount</Text>
-                    <Text className="text-sm text-success-500">
-                      {(draftOrder.data.discount_total * -1).toLocaleString('en-US', {
-                        style: 'currency', currency: currencyCode, currencyDisplay: 'narrowSymbol',
-                      })}
-                    </Text>
-                  </View>
+                {!updating && !pricesMatch && isDraftOrder ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      draftOrder.refetch();
+                      currentDraftOrder.refetch();
+                    }}
+                  >
+                    <Text className="text-sm text-red-500">Cart details differ. Tap to refresh prices.</Text>
+                  </Pressable>
+                ) : (
+                  <PriceBreakdown order={draftOrder.data} currency={currencyCode} updating={updating} />
                 )}
               </View>
 
@@ -673,7 +677,7 @@ export default function CheckoutScreen() {
               <View className="mt-3 border-t border-gray-200 pt-3">
                 <View className="flex-row justify-between">
                   <Text className="text-xl">Total</Text>
-                  <Text className="text-xl font-bold">{formattedTotal}</Text>
+                  <Text className="text-xl font-bold">{pricesReady ? formattedTotal : '—'}</Text>
                 </View>
                 {tenders.length > 0 && (
                   <View className="mt-2 gap-1">
@@ -684,7 +688,7 @@ export default function CheckoutScreen() {
                     <View className="flex-row justify-between">
                       <Text className="text-sm">Remaining</Text>
                       <Text className={`text-sm font-bold ${isSettled ? 'text-success-500' : ''}`}>
-                        {fmt(remaining)}
+                        {pricesReady ? fmt(remaining) : '—'}
                       </Text>
                     </View>
                   </View>
@@ -774,7 +778,7 @@ export default function CheckoutScreen() {
                   <Button
                     className="flex-1"
                     onPress={handleCompleteSale}
-                    disabled={!isDraftOrder || completeOrder.isPending}
+                    disabled={!isDraftOrder || !pricesReady || completeOrder.isPending}
                     isPending={completeOrder.isPending}
                   >
                     Complete sale
@@ -783,7 +787,7 @@ export default function CheckoutScreen() {
                   <Button
                     className="flex-1"
                     onPress={handleAddTender}
-                    disabled={!isDraftOrder || completeOrder.isPending || parseAmountInput() <= 0}
+                    disabled={!isDraftOrder || !pricesReady || completeOrder.isPending || parseAmountInput() <= 0}
                   >
                     Add {selectedMethod === 'cash' ? 'cash' : 'card'}
                   </Button>

@@ -76,6 +76,9 @@ const useGetOrSetDraftOrderId = () => {
   }, [getOrSetDefaultCustomer, sdk, settings.data?.region?.id, settings.data?.sales_channel?.id]);
 };
 
+const DRAFT_PRICE_FIELDS =
+  '+customer_id,+currency_code,+tax_total,+discount_total,+subtotal,+total,+items.total,+items.tax_total,+items.discount_total,+items.variant.options.*,+items.variant.options.option.*,+items.variant.inventory_quantity,+customer.*';
+
 export const useDraftOrderOrOrder = (draftOrderId: string) => {
   const sdk = useMedusaSdk();
 
@@ -84,14 +87,12 @@ export const useDraftOrderOrOrder = (draftOrderId: string) => {
     queryFn: async () => {
       return sdk.admin.draftOrder
         .retrieve(draftOrderId, {
-          fields:
-            '+tax_total,+discount_total,+subtotal,+total,+items.variant.options.*,+items.variant.options.option.*,+items.variant.inventory_quantity,+items.adjustments.*,+customer.*',
+          fields: DRAFT_PRICE_FIELDS + ',+items.adjustments.*',
         })
         .then((res) => res.draft_order)
         .catch(async () => {
           const res = await sdk.admin.order.retrieve(draftOrderId, {
-            fields:
-              '+tax_total,+discount_total,+subtotal,+total,+items.variant.options.*,+items.variant.options.option.*,+items.variant.inventory_quantity,+customer.*',
+            fields: DRAFT_PRICE_FIELDS,
           });
           return res.order;
         });
@@ -113,8 +114,7 @@ export const useCurrentDraftOrder = () => {
       }
 
       return sdk.admin.draftOrder.retrieve(draftOrderId, {
-        fields:
-          '+tax_total,+discount_total,+subtotal,+total,+items.variant.options.*,+items.variant.options.option.*,+items.variant.inventory_quantity,+items.adjustments.*,+customer.*',
+        fields: DRAFT_PRICE_FIELDS + ',+items.adjustments.*',
       });
     },
   });
