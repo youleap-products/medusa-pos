@@ -25,6 +25,7 @@ function resolveProviderKey(): HardwareProviderKey {
 class HardwareService {
   private printer: Printer;
   private cashDrawer: CashDrawer;
+  private pendingPrinterTest?: Promise<void>;
 
   constructor() {
     const key = resolveProviderKey();
@@ -32,12 +33,18 @@ class HardwareService {
     this.cashDrawer = getCashDrawer(key);
   }
 
-  printReceipt(data: ReceiptData): Promise<void> {
+  async printReceipt(data: ReceiptData): Promise<void> {
     if (!isHardwareEnabled('printer')) {
       console.log('[HardwareService] printReceipt skipped — printer disabled in settings');
-      return Promise.resolve();
+      return;
     }
-    return this.printer.printReceipt(data);
+    // Printing is optional after payment. The settings diagnostic calls the
+    // adapter directly so it can show a failure without affecting the sale.
+    try {
+      await this.printer.printReceipt(data);
+    } catch {
+      console.warn('[HardwareService] Could not send the receipt to the printer');
+    }
   }
 
   openCashDrawer(): Promise<void> {
@@ -66,8 +73,9 @@ class HardwareService {
    * sample data. Ignores the enable flag (same reason as `testCashDrawer`).
    */
   testPrinter(): Promise<void> {
+    if (this.pendingPrinterTest) return this.pendingPrinterTest;
+
     const sample: ReceiptData = {
-      orderNumber: 'TEST',
       items: [
         { title: 'Hardware test print', quantity: 1, unitPrice: 100 },
       ],
@@ -78,7 +86,12 @@ class HardwareService {
       currencyCode: 'ils',
       tenders: [{ method: 'cash', amount: 100 }],
     };
-    return this.printer.printReceipt(sample);
+    // Two presses before the button disables must share one diagnostic,
+    // including an uncertain dispatch result. Real sales stay independent.
+    this.pendingPrinterTest = this.printer.printReceipt(sample, 'diagnostic').finally(() => {
+      this.pendingPrinterTest = undefined;
+    });
+    return this.pendingPrinterTest;
   }
 }
 

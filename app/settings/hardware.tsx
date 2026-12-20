@@ -2,12 +2,11 @@ import { Button } from '@/components/ui/Button';
 import { Layout } from '@/components/ui/Layout';
 import { Text } from '@/components/ui/Text';
 import { useHardwareSettings } from '@/hooks/useHardwareSettings';
+import { createHardwareDiagnostic, type DiagnosticResult } from '@/utils/hardware/diagnostic';
 import { hardwareService } from '@/utils/hardware/HardwareService';
 import type { HardwareSettings } from '@/utils/hardware/settings';
 import * as React from 'react';
 import { Switch, View } from 'react-native';
-
-type TestStatus = 'idle' | 'running' | 'ok' | 'failed';
 
 interface FeatureRow {
   key: keyof HardwareSettings;
@@ -17,6 +16,7 @@ interface FeatureRow {
   test: () => Promise<void>;
   /** Verb shown on the test button + status messages. */
   testLabel: string;
+  sentMessage: string;
 }
 
 const FEATURES: readonly FeatureRow[] = [
@@ -26,6 +26,7 @@ const FEATURES: readonly FeatureRow[] = [
     description: 'Prints itemized receipts after each completed sale.',
     test: () => hardwareService.testPrinter(),
     testLabel: 'Print test',
+    sentMessage: 'Test sent. Check for a printed receipt.',
   },
   {
     key: 'cashDrawer',
@@ -33,6 +34,7 @@ const FEATURES: readonly FeatureRow[] = [
     description: 'Pops the drawer when a cash tender is taken.',
     test: () => hardwareService.testCashDrawer(),
     testLabel: 'Pop drawer',
+    sentMessage: 'Check whether the drawer opened.',
   },
 ];
 
@@ -46,27 +48,13 @@ const FeatureCard: React.FC<{
   enabled: boolean;
   onToggle: (v: boolean) => void;
 }> = ({ feature, enabled, onToggle }) => {
-  const [status, setStatus] = React.useState<TestStatus>('idle');
-  const [errorMessage, setErrorMessage] = React.useState<string>('');
-
-  const handleTest = React.useCallback(async () => {
-    setStatus('running');
-    setErrorMessage('');
-    try {
-      await feature.test();
-      setStatus('ok');
-    } catch (e: any) {
-      setErrorMessage(e?.message ?? 'Unknown error');
-      setStatus('failed');
-    } finally {
-      // Reset back to idle after a moment so the cashier can re-test quickly.
-      setTimeout(() => setStatus('idle'), 2500);
-    }
-  }, [feature]);
+  const [{ status, errorMessage }, setResult] = React.useState<DiagnosticResult>({ status: 'idle' });
+  const diagnostic = React.useMemo(() => createHardwareDiagnostic(feature.test, setResult), [feature]);
+  React.useEffect(() => diagnostic.clearFeedback, [diagnostic]);
 
   const buttonLabel =
     status === 'running' ? 'Testing…' :
-    status === 'ok' ? 'Sent ✓' :
+    status === 'ok' && feature.key === 'printer' ? 'Sent ✓' :
     status === 'failed' ? 'Failed ✕' :
     feature.testLabel;
 
@@ -81,13 +69,13 @@ const FeatureCard: React.FC<{
       </View>
 
       <View className="mt-3 flex-row items-center justify-between gap-3">
-        <Text className="flex-1 text-xs text-gray-400" numberOfLines={1}>
-          {status === 'failed' ? errorMessage : status === 'ok' ? 'Device responded.' : ''}
+        <Text className="flex-1 text-xs text-gray-400" accessibilityLiveRegion="polite">
+          {status === 'ok' ? feature.sentMessage : errorMessage ?? ''}
         </Text>
         <Button
           variant="outline"
           className="px-4 py-2"
-          onPress={handleTest}
+          onPress={diagnostic.run}
           isPending={status === 'running'}
           disabled={status === 'running'}
         >
