@@ -375,9 +375,9 @@ describe('register location for stock reads', () => {
   it('requires exactly one active link between the register location and its sales channel', () => {
     const other = { ...channel, id: 'sc_other' };
     const linked = { ...location, sales_channels: [other, channel] };
-    expect(isLocationLinkedToChannel(linked, locationId, salesChannelId)).toBe(true);
-    expect(isLocationLinkedToChannel(linked, 'sl_other', salesChannelId)).toBe(false);
-    expect(isLocationLinkedToChannel(location, locationId, salesChannelId)).toBe(false);
+    expect(isLocationLinkedToChannel(linked, locationId, salesChannelId, location.name)).toBe(true);
+    expect(isLocationLinkedToChannel(linked, 'sl_other', salesChannelId, location.name)).toBe(false);
+    expect(isLocationLinkedToChannel(location, locationId, salesChannelId, location.name)).toBe(false);
   });
 
   it.each([
@@ -386,7 +386,18 @@ describe('register location for stock reads', () => {
     { sales_channels: [{ ...channel, is_disabled: true }] },
     { sales_channels: [channel, channel] },
   ])('rejects missing, disabled or ambiguous channel links (%j)', (links) => {
-    expect(isLocationLinkedToChannel({ ...location, ...links }, locationId, salesChannelId)).toBe(false);
+    expect(isLocationLinkedToChannel({ ...location, ...links }, locationId, salesChannelId, location.name)).toBe(false);
+  });
+
+  it('withholds stock for a renamed location until the register settings refresh', () => {
+    const renamed = { ...location, name: 'Warehouse', sales_channels: [channel] };
+    expect(isLocationLinkedToChannel(renamed, locationId, salesChannelId, location.name)).toBe(false);
+    expect(isLocationLinkedToChannel(renamed, locationId, salesChannelId, renamed.name)).toBe(true);
+  });
+
+  it.each(['', '   '])('does not show a count for an unnamed register location (%j)', (name) => {
+    const data = { ...settings.data, stock_location: { ...location, name } };
+    expect(getStockLocation({ ...settings, data }, false)).toBeUndefined();
   });
 
   it('requires a configured location from the current settings read', () => {

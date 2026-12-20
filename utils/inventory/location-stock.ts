@@ -56,16 +56,22 @@ export function getStockLocation(settings: StockQuery<RegisterSettings>, isResto
     return undefined;
   }
 
-  return location?.id === configuredId ? { ...location, salesChannelId } : undefined;
+  if (location?.id !== configuredId || typeof location.name !== 'string' || !location.name.trim()) {
+    return undefined;
+  }
+
+  return { id: location.id, name: location.name, salesChannelId };
 }
 
 // Setup selects channel and location separately. Their link alone cannot confirm RMS pickup eligibility.
 export function isLocationLinkedToChannel(
-  location: { id: string; sales_channels?: StockChannel[] } | null | undefined,
+  location: { id: string; name: string; sales_channels?: StockChannel[] } | null | undefined,
   locationId: string,
   salesChannelId: string,
+  locationName: string,
 ) {
-  if (location?.id !== locationId || !Array.isArray(location.sales_channels)) {
+  // The register settings and the live warehouse read can straddle a location rename.
+  if (location?.id !== locationId || location.name !== locationName || !Array.isArray(location.sales_channels)) {
     return false;
   }
 

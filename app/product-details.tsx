@@ -124,8 +124,7 @@ const ProductDetails: React.FC<{ animateOut: (callback?: () => void) => void }> 
   const locationStock = useLocationStock(
     productId,
     stockSelection.status === 'matched' ? stockSelection.variantId : undefined,
-    stockLocation?.id,
-    stockLocation?.salesChannelId,
+    stockLocation,
   );
   const stockDisplay =
     isRestoring || settings.isFetching || productQuery.isFetching
