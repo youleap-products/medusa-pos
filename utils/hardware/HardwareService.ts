@@ -76,7 +76,6 @@ class HardwareService {
     if (this.pendingPrinterTest) return this.pendingPrinterTest;
 
     const sample: ReceiptData = {
-      orderNumber: 'TEST',
       items: [
         { title: 'Hardware test print', quantity: 1, unitPrice: 100 },
       ],
@@ -89,7 +88,7 @@ class HardwareService {
     };
     // Two presses before the button disables must share one diagnostic,
     // including an uncertain dispatch result. Real sales stay independent.
-    this.pendingPrinterTest = this.printer.printReceipt(sample).finally(() => {
+    this.pendingPrinterTest = this.printer.printReceipt(sample, 'diagnostic').finally(() => {
       this.pendingPrinterTest = undefined;
     });
     return this.pendingPrinterTest;

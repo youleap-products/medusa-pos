@@ -11,7 +11,7 @@ import { getSunmiService } from './sunmi-service';
  * and is not what we want for free-form receipt text.
  */
 export class SunmiPrinter implements Printer {
-  async printReceipt(data: ReceiptData): Promise<void> {
+  async printReceipt(data: ReceiptData, mode?: 'diagnostic'): Promise<void> {
     const service = getSunmiService();
     // A partial native bridge cannot flush the buffer. Leave it untouched.
     if (typeof service?.commitPrinterBuffer !== 'function') {
@@ -19,7 +19,7 @@ export class SunmiPrinter implements Printer {
     }
     try {
       service.printerInit();
-      this.writeHeader(service, data);
+      this.writeHeader(service, data, mode);
       this.writeItems(service, data);
       this.writeTotals(service, data);
       this.writePayment(service, data);
@@ -36,11 +36,11 @@ export class SunmiPrinter implements Printer {
     }
   }
 
-  private writeHeader(p: any, data: ReceiptData): void {
+  private writeHeader(p: any, data: ReceiptData, mode?: 'diagnostic'): void {
     p.setAlignment(1);
     p.setFontSize(28);
     p.setFontWeight(true);
-    p.printerText('RECEIPT\n');
+    p.printerText(mode === 'diagnostic' ? 'PRINTER TEST - NOT A RECEIPT\n' : 'RECEIPT\n');
     p.setFontWeight(false);
     p.setFontSize(24);
     if (data.orderNumber) p.printerText(`Order #${data.orderNumber}\n`);

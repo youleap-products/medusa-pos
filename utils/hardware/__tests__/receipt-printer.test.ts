@@ -91,6 +91,18 @@ describe('receipt printer diagnostics', () => {
     expect(printer.printerText).toHaveBeenCalledWith('    ****1234\n');
   });
 
+  it('marks only diagnostics, even when a sale has the order number TEST', async () => {
+    const printer = mockPrinter(jest.fn());
+    await hardwareService.testPrinter();
+    expect(printer.printerText).toHaveBeenNthCalledWith(1, 'PRINTER TEST - NOT A RECEIPT\n');
+    expect(printer.printerText).not.toHaveBeenCalledWith('Order #TEST\n');
+
+    printer.printerText.mockClear();
+    await hardwareService.printReceipt(receipt);
+    expect(printer.printerText).toHaveBeenNthCalledWith(1, 'RECEIPT\n');
+    expect(printer.printerText).toHaveBeenCalledWith('Order #TEST\n');
+  });
+
   it('reports an unavailable printer rather than accepting a no-op', async () => {
     await expect(new NoopPrinter().printReceipt()).rejects.toThrow('unavailable');
     jest.mocked(getSunmiService).mockReturnValue(null);

@@ -36,7 +36,7 @@ export interface ReceiptData {
 
 export interface Printer {
   /** Dispatch a receipt to the printer. Dispatch does not confirm paper output. */
-  printReceipt(data: ReceiptData): Promise<void>;
+  printReceipt(data: ReceiptData, mode?: 'diagnostic'): Promise<void>;
 }
 
 export interface CashDrawer {
