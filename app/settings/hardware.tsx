@@ -2,12 +2,11 @@ import { Button } from '@/components/ui/Button';
 import { Layout } from '@/components/ui/Layout';
 import { Text } from '@/components/ui/Text';
 import { useHardwareSettings } from '@/hooks/useHardwareSettings';
+import { createHardwareDiagnostic, type DiagnosticResult } from '@/utils/hardware/diagnostic';
 import { hardwareService } from '@/utils/hardware/HardwareService';
 import type { HardwareSettings } from '@/utils/hardware/settings';
 import * as React from 'react';
 import { Switch, View } from 'react-native';
-
-type TestStatus = 'idle' | 'running' | 'ok' | 'failed';
 
 interface FeatureRow {
   key: keyof HardwareSettings;
@@ -49,23 +48,9 @@ const FeatureCard: React.FC<{
   enabled: boolean;
   onToggle: (v: boolean) => void;
 }> = ({ feature, enabled, onToggle }) => {
-  const [status, setStatus] = React.useState<TestStatus>('idle');
-  const [errorMessage, setErrorMessage] = React.useState<string>('');
-
-  const handleTest = React.useCallback(async () => {
-    setStatus('running');
-    setErrorMessage('');
-    try {
-      await feature.test();
-      setStatus('ok');
-    } catch (e: any) {
-      setErrorMessage(e?.message ?? 'Unknown error');
-      setStatus('failed');
-    } finally {
-      // Reset back to idle after a moment so the cashier can re-test quickly.
-      setTimeout(() => setStatus('idle'), 2500);
-    }
-  }, [feature]);
+  const [{ status, errorMessage }, setResult] = React.useState<DiagnosticResult>({ status: 'idle' });
+  const diagnostic = React.useMemo(() => createHardwareDiagnostic(feature.test, setResult), [feature]);
+  React.useEffect(() => diagnostic.clearFeedback, [diagnostic]);
 
   const buttonLabel =
     status === 'running' ? 'Testing…' :
@@ -90,7 +75,7 @@ const FeatureCard: React.FC<{
         <Button
           variant="outline"
           className="px-4 py-2"
-          onPress={handleTest}
+          onPress={diagnostic.run}
           isPending={status === 'running'}
           disabled={status === 'running'}
         >
