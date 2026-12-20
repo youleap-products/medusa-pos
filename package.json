@@ -18,6 +18,8 @@
     "testMatch": [
       "**/utils/payment/**/*.test.ts",
       "**/utils/shifts/**/*.test.ts",
+      "**/utils/inventory/**/*.test.ts",
+      "**/utils/hardware/**/*.test.ts",
       "**/utils/catalog/**/*.test.ts"
     ],
     "transformIgnorePatterns": [
