@@ -1,4 +1,4 @@
-import type { AdminInventoryLevel, AdminProductVariant } from '@medusajs/types';
+import type { AdminInventoryLevel, AdminProductListParams, AdminProductVariant } from '@medusajs/types';
 import type { UseQueryResult } from '@tanstack/react-query';
 
 export type LocationStock = { status: 'reported'; units: number } | { status: 'unconfirmed' };
@@ -71,6 +71,20 @@ export function isLocationLinkedToChannel(
 
   const links = location.sales_channels.filter((channel) => channel?.id === salesChannelId);
   return links.length === 1 && links[0].is_disabled === false;
+}
+
+export async function isStockProductInChannel(
+  productId: string,
+  salesChannelId: string,
+  listProducts: (query: AdminProductListParams) => Promise<{ products: { id: string }[]; count: number }>,
+) {
+  const { products, count } = await listProducts({
+    id: [productId],
+    sales_channel_id: salesChannelId,
+    fields: 'id',
+    limit: 2,
+  });
+  return count === 1 && products.length === 1 && products[0]?.id === productId;
 }
 
 type LocationStockDisplay =

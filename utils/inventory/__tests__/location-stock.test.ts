@@ -3,6 +3,7 @@ import {
   getStockLocation,
   isCurrentStockProduct,
   isLocationLinkedToChannel,
+  isStockProductInChannel,
   readMedusaLocationStock,
   resolveStockVariant,
 } from '../location-stock';
@@ -292,6 +293,26 @@ describe('stock variant selection', () => {
   it('accepts a singleton without options and treats several optionless variants as ambiguous', () => {
     expect(resolveStockVariant([], [{ id: 'only' }], {})).toEqual({ status: 'matched', variantId: 'only' });
     expect(resolveStockVariant([], [{ id: 'first' }, { id: 'second' }], {})).toEqual({ status: 'unconfirmed' });
+  });
+});
+
+describe('stock product in the register channel', () => {
+  const channelId = 'sc_register';
+  const product = { id: productId };
+
+  it('checks the exact product in the register channel even for an open product page', async () => {
+    const list = jest.fn(async () => ({ products: [product], count: 1 }));
+    await expect(isStockProductInChannel(productId, channelId, list)).resolves.toBe(true);
+    expect(list.mock.calls).toEqual([[{ id: [productId], sales_channel_id: channelId, fields: 'id', limit: 2 }]]);
+  });
+
+  it.each([
+    { products: [], count: 0 },
+    { products: [{ id: 'prod_other' }], count: 1 },
+    { products: [product], count: 2 },
+    { products: [product, product], count: 1 },
+  ])('withholds stock for a missing, mismatched or ambiguous channel product (%j)', async (page) => {
+    await expect(isStockProductInChannel(productId, channelId, async () => page)).resolves.toBe(false);
   });
 });
 
