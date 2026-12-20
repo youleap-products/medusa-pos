@@ -1,4 +1,4 @@
-import { confirmRemoval, createCashTenderRecorder, finishCheckoutReceiptPrint } from '@/utils/payment/safety';
+import { confirmRemoval, finishCheckoutReceiptPrint, submitWithCashDrawer } from '@/utils/payment/safety';
 import { Alert } from 'react-native';
 import { useCustomers } from '@/api/hooks/customers';
 import { useReconciliationOrderStatus } from '@/api/hooks/orders';
@@ -57,7 +57,7 @@ import React from 'react';
 import { ActivityIndicator, Image, Pressable, TextInput, TouchableOpacity, View } from 'react-native';
 import * as z from 'zod/v4';
 
-type AddTenderState = 'idle' | 'verifying' | 'opening-drawer' | 'charging' | 'failed';
+type AddTenderState = 'idle' | 'verifying' | 'charging' | 'failed';
 
 interface PaymentError {
   code?: string;
@@ -429,7 +429,6 @@ export default function CheckoutScreen() {
     checkoutFocus.current = Symbol(draftOrderId);
     return () => { checkoutFocus.current = undefined; };
   }, [draftOrderId]));
-  const recordCashTender = React.useMemo(() => createCashTenderRecorder<readonly Tender[]>(), [draftOrderId]);
   const requireReview = () => {
     review.current = true;
     Alert.alert('Payment status unknown', 'Check the terminal and reconcile before any further payment. Do not retry.');
@@ -469,16 +468,7 @@ export default function CheckoutScreen() {
         }
 
         if (selectedMethod === 'cash') {
-          setAddState('opening-drawer');
-          try {
-            await recordCashTender(
-              tenders,
-              () => hardwareService.openCashDrawer(),
-              () => commit(() => addTender({ method: 'cash', amount, currencyCode: draftCurrencyCode })),
-            );
-          } catch {
-            Alert.alert('Cash drawer unavailable', 'Check the cash drawer before adding the cash tender again.');
-          }
+          commit(() => addTender({ method: 'cash', amount, currencyCode: draftCurrencyCode }));
           return;
         }
 
@@ -527,10 +517,10 @@ export default function CheckoutScreen() {
         else Alert.alert('Payment unavailable', error instanceof Error ? error.message : 'Check the cart before taking payment.');
       }
     } finally {
-      setAddState(state => state === 'verifying' || state === 'opening-drawer' ? 'idle' : state);
+      setAddState(state => state === 'verifying' ? 'idle' : state);
       charging.current = false;
     }
-  }, [draftOrderId, draftOrder.refetch, sdk, orderTotalAgorot, draftCurrencyCode, addTenderCurrencyError, requestedAmount, remaining, selectedMethod, addTender, completingDraft, checkoutSubmitter, recordCashTender, tenders, refreshPendingCompletion]);
+  }, [draftOrderId, draftOrder.refetch, sdk, orderTotalAgorot, draftCurrencyCode, addTenderCurrencyError, requestedAmount, remaining, selectedMethod, addTender, completingDraft, checkoutSubmitter, tenders, refreshPendingCompletion]);
 
   const handleRemoveTender = React.useCallback(
     async (tender: Tender) => {
@@ -595,11 +585,19 @@ export default function CheckoutScreen() {
     const focus = checkoutFocus.current;
     if (!focus || !isSettled || tenderCurrencyError || charging.current || removing.current) return;
     const tenderPayload = tenders.map(({ id: _id, ...rest }) => rest);
-    const confirmed = await checkoutSubmitter.submit(
-      () => completeOrder.mutateAsync({ tenders: tenderPayload, shippingOptionId }),
+    const result = await submitWithCashDrawer(
+      () => checkoutSubmitter.submit(
+        () => completeOrder.mutateAsync({ tenders: tenderPayload, shippingOptionId }),
+        tenders,
+      ),
       tenders,
+      () => checkoutFocus.current === focus,
+      () => hardwareService.openCashDrawer(),
     );
-    if (!confirmed || checkoutFocus.current !== focus) return;
+    if (result === 'skipped' || checkoutFocus.current !== focus) return;
+    if (result === 'drawer-unconfirmed') {
+      Alert.alert('Sale confirmed', 'Check the cash drawer. Do not take payment again.');
+    }
 
     setReceiptPrintState('printing');
     await finishCheckoutReceiptPrint(() => hardwareService.printReceipt(buildReceiptData(tenders)))
@@ -750,11 +748,11 @@ export default function CheckoutScreen() {
 
         {/* ── Right panel: invoice + payment ── */}
         <View className="w-[42%] rounded-2xl bg-white overflow-hidden">
-          {addState === 'verifying' || addState === 'opening-drawer' ? (
+          {addState === 'verifying' ? (
             <View className="flex-1 items-center justify-center gap-4 px-6">
               <ActivityIndicator size="large" />
               <Text className="text-lg font-semibold" accessibilityLiveRegion="polite">
-                {addState === 'verifying' ? 'Checking the cart…' : 'Waiting for the cash drawer…'}
+                Checking the cart…
               </Text>
             </View>
           ) : addState === 'charging' ? (

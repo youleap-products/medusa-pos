@@ -29,27 +29,23 @@ export async function finishCheckoutReceiptPrint(print: () => Promise<void>): Pr
   }
 }
 
-export function createCashTenderRecorder<TenderSnapshot extends object>() {
-  let pending = false;
-  const recordedSnapshots = new WeakSet<TenderSnapshot>();
-
-  return async function recordCashTender(
-    snapshot: TenderSnapshot,
-    openDrawer: () => Promise<void>,
-    record: () => void,
-  ): Promise<void> {
-    if (pending || recordedSnapshots.has(snapshot)) return;
-    pending = true;
-
+// Only the winning submission may open the drawer, even for several cash tenders.
+// A hardware error after confirmation must never cause a retry of the sale.
+export async function submitWithCashDrawer(
+  submit: () => Promise<boolean>,
+  tenders: readonly { method: 'cash' | 'card'; amount: number }[],
+  isCurrent: () => boolean,
+  openDrawer: () => Promise<void>,
+): Promise<'skipped' | 'confirmed' | 'drawer-unconfirmed'> {
+  if (!(await submit()) || !isCurrent()) return 'skipped';
+  if (tenders.some((tender) => tender.method === 'cash' && tender.amount > 0)) {
     try {
       await openDrawer();
-      record();
-      // A queued tap can still see the old list until React renders the added tender.
-      recordedSnapshots.add(snapshot);
-    } finally {
-      pending = false;
+    } catch {
+      return 'drawer-unconfirmed';
     }
-  };
+  }
+  return 'confirmed';
 }
 
 // View-local interlock only. POS-01 still requires a durable server attempt ledger.

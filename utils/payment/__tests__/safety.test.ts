@@ -1,4 +1,5 @@
-import { providerKey, confirmRemoval, createCashTenderRecorder, finishCheckoutReceiptPrint, recordPayments, needsReview } from '../safety';
+import { createCheckoutSubmitter, requireCompletedOrder } from '../order-completion';
+import { providerKey, confirmRemoval, finishCheckoutReceiptPrint, submitWithCashDrawer, recordPayments, needsReview } from '../safety';
 test.each([undefined, 'mock', 'invalid', ''])('reject release configuration %p', (key) => {
   expect(() => providerKey(key, false)).toThrow();
 });
@@ -44,45 +45,59 @@ test('also guards a synchronous printer error after checkout completion', async 
   await expect(finishCheckoutReceiptPrint(print)).resolves.toBe('failed');
   expect(print).toHaveBeenCalledTimes(1);
 });
-test('a double tap opens the cash drawer and records cash once', async () => {
-  const recordCashTender = createCashTenderRecorder<readonly number[]>();
-  const snapshot: number[] = [];
-  let release!: () => void;
-  const waitForDrawer = new Promise<void>(resolve => { release = resolve; });
-  const openDrawer = jest.fn(() => waitForDrawer);
-  const record = jest.fn();
+const cash = { method: 'cash', amount: 40000 } as const;
+const card = { method: 'card', amount: 60000 } as const;
+const current = () => true;
 
-  const firstTap = recordCashTender(snapshot, openDrawer, record);
-  await recordCashTender(snapshot, openDrawer, record);
-  expect(openDrawer).toHaveBeenCalledTimes(1);
-  expect(record).not.toHaveBeenCalled();
-  release();
-  await firstTap;
-  await recordCashTender(snapshot, openDrawer, record);
-  expect(openDrawer).toHaveBeenCalledTimes(1);
-  expect(record).toHaveBeenCalledTimes(1);
+test('two cash parts and repeated taps open the drawer once, only after confirmation', async () => {
+  const checkout = createCheckoutSubmitter();
+  const split = [cash, { ...cash, amount: 60000 }];
+  const open = jest.fn().mockResolvedValue(undefined);
+  let confirm!: () => void;
+  const wait = new Promise<void>((resolve) => { confirm = resolve; });
+  const complete = jest.fn(() => wait);
+  const submit = () => checkout.submit(complete, split);
+  const first = submitWithCashDrawer(submit, split, current, open);
+  await expect(submitWithCashDrawer(submit, split, current, open)).resolves.toBe('skipped');
+  expect(open).not.toHaveBeenCalled();
+  confirm();
+  await expect(first).resolves.toBe('confirmed');
+  await expect(submitWithCashDrawer(submit, split, current, open)).resolves.toBe('skipped');
+  expect(complete).toHaveBeenCalledTimes(1);
+  expect(open).toHaveBeenCalledTimes(1);
 });
-test('accepts another partial cash tender once the list contains the first', async () => {
-  const recordCashTender = createCashTenderRecorder<readonly number[]>();
-  const openDrawer = jest.fn().mockResolvedValue(undefined);
-  const record = jest.fn();
 
-  await recordCashTender([], openDrawer, record);
-  await recordCashTender([450], openDrawer, record);
-
-  expect(openDrawer).toHaveBeenCalledTimes(2);
-  expect(record).toHaveBeenCalledTimes(2);
+test('400 cash plus 600 card opens once, card alone or zero cash does not open', async () => {
+  const open = jest.fn().mockResolvedValue(undefined);
+  const submit = async () => true;
+  await submitWithCashDrawer(submit, [card], current, open);
+  await submitWithCashDrawer(submit, [{ ...cash, amount: 0 }], current, open);
+  expect(open).not.toHaveBeenCalled();
+  await submitWithCashDrawer(submit, [cash, card], current, open);
+  expect(open).toHaveBeenCalledTimes(1);
 });
-test('does not record cash when the drawer rejects and allows retry after a check', async () => {
-  const recordCashTender = createCashTenderRecorder<readonly number[]>();
-  const snapshot: number[] = [];
-  const openDrawer = jest.fn().mockRejectedValueOnce(new Error('Drawer unavailable')).mockResolvedValueOnce(undefined);
-  const record = jest.fn();
 
-  await expect(recordCashTender(snapshot, openDrawer, record)).rejects.toThrow('Drawer unavailable');
-  expect(record).not.toHaveBeenCalled();
-  await recordCashTender(snapshot, openDrawer, record);
-  expect(record).toHaveBeenCalledTimes(1);
+test('an unconfirmed order or a checkout that lost focus cannot open the drawer', async () => {
+  const open = jest.fn();
+  const checkout = createCheckoutSubmitter();
+  const split = [cash, card];
+  const incomplete = async () => requireCompletedOrder('order', { order: { id: 'order', status: 'pending' } });
+  const submit = () => checkout.submit(incomplete, split);
+  await expect(submitWithCashDrawer(submit, split, current, open)).resolves.toBe('skipped');
+  await submitWithCashDrawer(async () => true, split, () => false, open);
+  expect(open).not.toHaveBeenCalled();
+});
+
+test('drawer timeout cannot reopen a confirmed sale or retry the drawer', async () => {
+  const open = jest.fn().mockRejectedValue(new Error('timeout'));
+  const checkout = createCheckoutSubmitter();
+  const complete = jest.fn().mockResolvedValue(undefined);
+  const split = [cash, card];
+  const submit = () => checkout.submit(complete, split);
+  await expect(submitWithCashDrawer(submit, split, current, open)).resolves.toBe('drawer-unconfirmed');
+  await expect(submitWithCashDrawer(submit, split, current, open)).resolves.toBe('skipped');
+  expect(complete).toHaveBeenCalledTimes(1);
+  expect(open).toHaveBeenCalledTimes(1);
 });
 test('timeouts, malformed approvals and communications failures require review', () => {
   expect(needsReview({ success: false, errorCode: 'TIMEOUT' })).toBe(true);
