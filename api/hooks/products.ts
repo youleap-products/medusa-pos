@@ -1,6 +1,6 @@
 import { useMedusaSdk } from '@/contexts/auth';
-import { showErrorToast } from '@/utils/errors';
-import { AdminProduct, AdminProductListParams, AdminProductListResponse, AdminProductVariant } from '@medusajs/types';
+import { findCatalogVariants, VariantLookup, VariantMatch } from '@/utils/catalog/variant-lookup';
+import { AdminProductListParams, AdminProductListResponse } from '@medusajs/types';
 import {
   InfiniteData,
   UndefinedInitialDataInfiniteOptions,
@@ -62,54 +62,19 @@ export const useProduct = (productId: string) => {
   });
 };
 
-export const useScanBarcode = (
-  options?: Omit<
-    UseMutationOptions<
-      {
-        product: AdminProduct;
-        variant: AdminProductVariant;
-      } | null,
-      Error,
-      string,
-      unknown
-    >,
-    'mutationKey' | 'mutationFn'
-  >,
+export const useVariantLookup = (
+  options?: Omit<UseMutationOptions<VariantMatch[], Error, VariantLookup>, 'mutationKey' | 'mutationFn'>,
 ) => {
   const sdk = useMedusaSdk();
 
   return useMutation({
-    mutationKey: ['products', 'barcode'],
-    mutationFn: async (barcode: string) => {
-      const productsResponse = await sdk.admin.product.list({
-        limit: 1,
-        offset: 0,
-        variants: {
-          $or: [{ ean: barcode }, { upc: barcode }, { barcode: barcode }],
-        },
-      });
-
-      const product = productsResponse.products[0];
-
-      if (!product) {
-        return null;
-      }
-
-      const variant = product.variants?.find((v) => v.ean === barcode || v.upc === barcode || v.barcode === barcode);
-      if (!variant) {
-        return null;
-      }
-
-      return {
-        product,
-        variant,
-      };
-    },
     ...options,
-    onError: (error, variables, context) => {
-      showErrorToast(error);
-
-      return options?.onError?.(error, variables, context);
-    },
+    mutationKey: ['products', 'variant-lookup'],
+    mutationFn: (lookup: VariantLookup) =>
+      findCatalogVariants(
+        lookup,
+        (query) => sdk.admin.product.list(query),
+        (query) => sdk.admin.productVariant.list(query),
+      ),
   });
 };
