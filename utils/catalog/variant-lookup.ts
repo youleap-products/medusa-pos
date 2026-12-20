@@ -253,16 +253,10 @@ export function getInitialScanSelection(matches: VariantMatch[]): string | null 
 }
 
 export function getScanMatchLabel({ product, variant }: VariantMatch): string {
-  const details = [
-    variant.title,
-    ...(variant.options ?? []).map((option) => option.value),
-    variant.sku,
-    variant.barcode,
-    variant.ean,
-    variant.upc,
-  ]
+  // The scanner disables duplicate labels. Neither padding nor option order identifies a model.
+  const options = (variant.options ?? []).map((option) => option.value?.trim()).sort();
+  const details = [variant.title, ...options, variant.sku, variant.barcode, variant.ean, variant.upc]
     .map((value) => value?.trim())
     .filter(Boolean);
-  // The scanner disables duplicate labels. Padding cannot distinguish two models.
   return [product.title?.trim(), ...new Set(details)].join(' · ');
 }

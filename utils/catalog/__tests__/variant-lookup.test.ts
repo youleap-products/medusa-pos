@@ -345,6 +345,46 @@ it('keeps two same-size models ambiguous when the legacy code differs only by tr
   expect(getInitialScanSelection(matches)).toBeNull();
 });
 
+it('keeps identical models ambiguous when the catalog returns options in a different order', async () => {
+  const color = { option_id: 'color', value: 'Silver' };
+  const small = { option_id: 'size', value: '10' };
+  const original = [color, small] as AdminProductVariant['options'];
+  const first = variant('v1', 'p1', { barcode: 'ABC', options: original });
+  const second = variant('v2', 'p1', {
+    barcode: 'ABC',
+    options: [small, { ...color, value: ' Silver ' }] as AdminProductVariant['options'],
+  });
+
+  const matches = await findCatalogVariants(
+    exactLookup,
+    async () => ({ products: [product('p1', [first, second], 'Ring')], count: 1 }),
+    emptyVariants,
+  );
+
+  expect(matches.map(getScanMatchLabel)).toEqual(['Ring · 10 · Silver · ABC', 'Ring · 10 · Silver · ABC']);
+  expect(getInitialScanSelection(matches)).toBeNull();
+  expect(original).toEqual([color, small]);
+});
+
+it('keeps distinct sizes visible for variants sharing the same color and barcode', async () => {
+  const ring = (id: string, value: string) =>
+    variant(id, 'p1', {
+      barcode: 'ABC',
+      options: [
+        { option_id: 'size', value },
+        { option_id: 'color', value: 'Silver' },
+      ] as AdminProductVariant['options'],
+    });
+  const matches = await findCatalogVariants(
+    exactLookup,
+    async () => ({ products: [product('p1', [ring('v1', '10'), ring('v2', '12')], 'Ring')], count: 1 }),
+    emptyVariants,
+  );
+
+  expect(matches.map(getScanMatchLabel)).toEqual(['Ring · 10 · Silver · ABC', 'Ring · 12 · Silver · ABC']);
+  expect(getInitialScanSelection(matches)).toBeNull();
+});
+
 it('ignores empty fields and padding before removing repeated label details', async () => {
   const ring = variant('v1', 'p1', { title: ' 10 ', options: size('10'), sku: '  ', barcode: 'ABC' });
   const matches = await findCatalogVariants(
