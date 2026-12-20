@@ -60,7 +60,10 @@ export class SunmiPrinter implements Printer {
     p.setAlignment(0);
     for (const item of data.items) {
       const lineTotal = fmt(item.unitPrice * item.quantity, data.currencyCode);
-      p.printerText(`${item.title}\n`);
+      // Keep catalog text from adding receipt lines or sending printer controls.
+      // eslint-disable-next-line no-control-regex
+      const title = item.title.replace(/[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]+/g, ' ');
+      p.printerText(`${title}\n`);
       p.printerText(`  x${item.quantity}  ${fmt(item.unitPrice, data.currencyCode)}   ${lineTotal}\n`);
     }
     p.printerText('--------------------------------\n');

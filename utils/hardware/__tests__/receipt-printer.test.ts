@@ -39,6 +39,26 @@ describe('receipt printer diagnostics', () => {
     jest.mocked(isHardwareEnabled).mockReturnValue(true);
   });
 
+  it.each(['\r\n', '\x1b', '\x1d', '\u0085', '\u2028', '\u2029', '\u202e', '\u2066'])(
+    'keeps catalog text on one line without changing the order reference (%#)',
+    async (separator) => {
+      const commit = jest.fn();
+      const printer = mockPrinter(commit);
+      await hardwareService.printReceipt({
+        ...receipt,
+        orderNumber: '00042',
+        items: [{ title: `מוצר${separator}Order #999`, quantity: 1, unitPrice: 100 }],
+      });
+
+      const output = printer.printerText.mock.calls.flat().join('');
+      expect(output).toContain('Order #00042\n');
+      expect(output).toContain('מוצר Order #999\n');
+      expect(output).not.toContain('\nOrder #999');
+      expect(output).toContain('Total: 1.00 ILS\n');
+      expect(commit).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it.each(['0'.repeat(16), '0000 0000 0000 0000', '****1234\nBAD', 'unexpected'])(
     'omits unsafe card data without dropping a sale receipt (%#)',
     async (pan) => {
