@@ -1,3 +1,4 @@
+import { previewTip } from '@/utils/payment/tipPreview';
 import { confirmRemoval, needsReview } from '@/utils/payment/safety';
 import { Alert } from 'react-native';
 import { useCustomers } from '@/api/hooks/customers';
@@ -302,6 +303,69 @@ const FailedOverlay: React.FC<{
 // ─── Main screen ─────────────────────────────────────────────────────────────
 
 export default function CheckoutScreen() {
+  if (__DEV__ && process.env.EXPO_PUBLIC_TIP_PREVIEW === 'true') {
+    return <TipPreview />;
+  }
+  return <LiveCheckout />;
+}
+
+function TipPreview() {
+  const { draftOrderId } = useLocalSearchParams<{ draftOrderId: string }>();
+  return <SampleSale key={draftOrderId} />;
+}
+
+function SampleSale() {
+  const [input, setInput] = React.useState('');
+  const [confirmed, setConfirmed] = React.useState(false);
+  const sale = 10000;
+  const amounts = previewTip(sale, input);
+  const ils = (value: number) => '₪' + (value / 100).toFixed(2);
+
+  return (
+    <Layout>
+      <View className="gap-4 p-4">
+        <Text className="text-2xl font-bold">Tip demo · Sample sale</Text>
+        <Text>No payment or order will be created.</Text>
+        <Text>Sale {ils(sale)}</Text>
+        {!confirmed && (
+          <>
+            <Text>Optional tip (₪)</Text>
+            <TextInput
+              accessibilityLabel="Optional tip in shekels"
+              keyboardType="decimal-pad"
+              placeholder="0.00"
+              value={input}
+              onChangeText={setInput}
+              className="rounded-lg border border-gray-400 bg-white p-3 text-black"
+            />
+            <Button variant="outline" onPress={() => setInput('')}>Remove tip</Button>
+          </>
+        )}
+        {amounts ? (
+          <>
+            <Text>Tip {ils(amounts.tipAgorot)}</Text>
+            <Text className="text-xl font-bold">Total {ils(amounts.totalAgorot)}</Text>
+          </>
+        ) : (
+          <Text>Enter a valid amount such as 12.50 or clear the tip.</Text>
+        )}
+        {confirmed ? (
+          <>
+            <Text>Preview confirmed. No charge made.</Text>
+            <Button onPress={() => { setInput(''); setConfirmed(false); }}>New demo</Button>
+          </>
+        ) : (
+          <Button disabled={!amounts} onPress={() => { if (amounts) setConfirmed(true); }}>
+            Confirm preview
+          </Button>
+        )}
+        <Button variant="outline" onPress={() => router.back()}>Exit demo</Button>
+      </View>
+    </Layout>
+  );
+}
+
+function LiveCheckout() {
   const pathName = usePathname();
   const { draftOrderId } = useLocalSearchParams<{ draftOrderId: string }>();
   const settings = useSettings();
