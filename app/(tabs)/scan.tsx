@@ -6,7 +6,7 @@ import { ZapOff } from '@/components/icons/zap-off';
 import { Button } from '@/components/ui/Button';
 import { Text } from '@/components/ui/Text';
 import { useSettings } from '@/contexts/settings';
-import { getCameraControl, takeScanConfirmation } from '@/utils/catalog/scanner-control';
+import { getCameraControl, selectScanVariant, takeScanConfirmation } from '@/utils/catalog/scanner-control';
 import {
   CatalogLookupError,
   getInitialScanSelection,
@@ -21,7 +21,7 @@ import { useRef, useState } from 'react';
 import { Keyboard, ScrollView, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-type ScanResult = { input: string; salesChannelId: string; matches: VariantMatch[] };
+type ScanResult = { input: string; salesChannelId: string; matches: VariantMatch[]; selectedId: string | null };
 
 export default function ScanScreen() {
   const focused = useIsFocused();
@@ -34,7 +34,7 @@ export default function ScanScreen() {
   const [input, setInput] = useState('');
   const [cameraArmed, setCameraArmed] = useState(true);
   const [result, setDisplayedResult] = useState<ScanResult | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selectedId = result?.selectedId;
   const [feedback, setFeedback] = useState<string | null>(null);
   const armedRef = useRef(true);
   const lookupInFlight = useRef(false);
@@ -68,13 +68,11 @@ export default function ScanScreen() {
     Keyboard.dismiss();
     lookupInFlight.current = true;
     setResult(null);
-    setSelectedId(null);
     setFeedback(null);
 
     try {
       const matches = await lookup.mutateAsync({ input: term, source, salesChannelId });
-      setResult({ input: term, matches, salesChannelId });
-      setSelectedId(getInitialScanSelection(matches));
+      setResult({ input: term, matches, salesChannelId, selectedId: getInitialScanSelection(matches) });
     } catch (error) {
       setFeedback(error instanceof CatalogLookupError ? error.message : 'Catalog lookup failed. Try again.');
     } finally {
@@ -88,7 +86,6 @@ export default function ScanScreen() {
     }
     if (salesChannelId !== result.salesChannelId) {
       setResult(null);
-      setSelectedId(null);
       setFeedback('The register sales channel changed. Search again before adding an item.');
       return;
     }
@@ -107,7 +104,6 @@ export default function ScanScreen() {
       setFeedback('The cart update could not be confirmed. Check the cart before adding this item again.');
     } finally {
       setResult(null);
-      setSelectedId(null);
       addInFlight.current = false;
     }
   }
@@ -133,7 +129,6 @@ export default function ScanScreen() {
     Keyboard.dismiss();
     setFeedback(null);
     setResult(null);
-    setSelectedId(null);
     armCamera(true);
   }
 
@@ -197,7 +192,6 @@ export default function ScanScreen() {
             onChangeText={(value) => {
               setInput(value);
               setResult(null);
-              setSelectedId(null);
               setFeedback(null);
             }}
             onSubmitEditing={() => void findVariants(input, 'text')}
@@ -232,7 +226,12 @@ export default function ScanScreen() {
                         accessibilityRole="radio"
                         accessibilityState={{ selected: selectedId === variant.id }}
                         disabled={busy || ambiguous}
-                        onPress={() => setSelectedId(variant.id)}
+                        onPress={() => {
+                          const next = selectScanVariant(pendingResult.current, result, variant.id);
+                          if (next) {
+                            setResult(next);
+                          }
+                        }}
                       >
                         <Text>{label}</Text>
                         {ambiguous && <Text>Find the full SKU or barcode to identify this variant.</Text>}

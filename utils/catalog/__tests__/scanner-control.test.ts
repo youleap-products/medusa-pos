@@ -1,4 +1,4 @@
-import { getCameraControl, takeScanConfirmation } from '../scanner-control';
+import { getCameraControl, selectScanVariant, takeScanConfirmation } from '../scanner-control';
 
 const active = { granted: true, focused: true, hasChannel: true, busy: false, armed: true };
 
@@ -41,4 +41,26 @@ it('allows a fresh scan of the same barcode without accepting an old press', () 
 it('ignores presses from a dismissed search', () => {
   const pending = { current: null };
   expect(takeScanConfirmation(pending, { input: '0123' })).toBe(false);
+});
+
+it('invalidates a queued confirmation when the cashier changes size', () => {
+  const original = { input: '0123', selectedId: 'small' };
+  const choice = selectScanVariant(original, original, 'large');
+  expect(choice).toEqual({ input: '0123', selectedId: 'large' });
+  const pending = { current: choice };
+  expect(takeScanConfirmation(pending, original)).toBe(false);
+  expect(takeScanConfirmation(pending, choice!)).toBe(true);
+  expect(takeScanConfirmation(pending, choice!)).toBe(false);
+});
+
+it('ignores a queued size choice after another lookup for the same barcode', () => {
+  const original = { input: '0123', selectedId: null };
+  const current = { ...original };
+  expect(selectScanVariant(current, original, 'small')).toBeNull();
+  expect(selectScanVariant(current, current, 'large')).toEqual({ input: '0123', selectedId: 'large' });
+});
+
+it('cannot restore a dismissed or already consumed result by choosing a size', () => {
+  const result = { input: '0123', selectedId: 'small' };
+  expect(selectScanVariant(null, result, 'large')).toBeNull();
 });
