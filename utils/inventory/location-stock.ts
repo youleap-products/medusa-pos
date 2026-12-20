@@ -116,7 +116,13 @@ export function getStockDemand(
   salesChannelId: string,
   variantId: string,
   quantity: number,
+  pendingDraftEdits = 0,
 ) {
+  // Optimistic edits change the cached quantity while the draft query can still report success.
+  if (pendingDraftEdits !== 0) {
+    return undefined;
+  }
+
   if (!isCurrentStockQuery(query, isRestoring) || !Number.isSafeInteger(quantity) || quantity <= 0) {
     return undefined;
   }

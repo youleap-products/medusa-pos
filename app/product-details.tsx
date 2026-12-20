@@ -16,7 +16,7 @@ import {
   resolveStockVariant,
 } from '@/utils/inventory/location-stock';
 import { AdminProductImage } from '@medusajs/types';
-import { useIsRestoring } from '@tanstack/react-query';
+import { useIsMutating, useIsRestoring } from '@tanstack/react-query';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import * as React from 'react';
 import { Image, ScrollView, View } from 'react-native';
@@ -123,10 +123,11 @@ const ProductDetails: React.FC<{ animateOut: (callback?: () => void) => void }> 
     : ({ status: 'unconfirmed' } as const);
   const stockLocation = getStockLocation(settings, isRestoring);
   const draft = useCurrentDraftOrder();
+  const pendingDraftEdits = useIsMutating({ mutationKey: ['draft-order'] });
   const variantId = stockSelection.status === 'matched' ? stockSelection.variantId : undefined;
   const demand =
     variantId && stockLocation
-      ? getStockDemand(draft, isRestoring, stockLocation.salesChannelId, variantId, quantity)
+      ? getStockDemand(draft, isRestoring, stockLocation.salesChannelId, variantId, quantity, pendingDraftEdits)
       : undefined;
   const locationStock = useLocationStock(
     productId,

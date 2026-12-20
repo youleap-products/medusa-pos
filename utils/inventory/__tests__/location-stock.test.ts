@@ -548,6 +548,15 @@ describe('stock demand for the current draft', () => {
     },
   );
 
+  it.each([1, 2])('waits for all %s pending edits before comparing cart demand', (pending) => {
+    // The draft hook optimistically removes a line before the server accepts the deletion.
+    const empty = { draft_order: { sales_channel_id: channelId, items: [] } };
+    expect(getStockDemand({ ...draft, data: empty }, false, channelId, variantId, 3, pending)).toBeUndefined();
+    expect(getStockDemand({ ...draft, data: null }, false, channelId, variantId, 3, pending)).toBeUndefined();
+    expect(getStockDemand({ ...draft, data: empty }, false, channelId, variantId, 3, 0)).toBe(3);
+    expect(getStockDemand(draft, false, channelId, variantId, 3, 0)).toBe(5);
+  });
+
   it('requires a current item list before comparing stock', () => {
     const data = { draft_order: { sales_channel_id: channelId } };
     expect(getStockDemand(draft, true, channelId, variantId, 1)).toBeUndefined();
