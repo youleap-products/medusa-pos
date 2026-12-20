@@ -8,6 +8,7 @@ import { useQuery } from '@tanstack/react-query';
 
 export function useLocationStock(
   productId: string,
+  selection: Record<string, string>,
   variantId?: string,
   location?: { id: string; name: string; salesChannelId: string },
 ) {
@@ -17,7 +18,17 @@ export function useLocationStock(
   const { id: locationId, name: locationName, salesChannelId } = location ?? {};
 
   return useQuery({
-    queryKey: ['location-stock', medusaUrl, user.id, productId, variantId, locationId, salesChannelId, locationName],
+    queryKey: [
+      'location-stock',
+      medusaUrl,
+      user.id,
+      productId,
+      variantId,
+      selection,
+      locationId,
+      salesChannelId,
+      locationName,
+    ],
     enabled: !!productId && !!variantId && !!locationId && !!salesChannelId && !!locationName,
     retry: false,
     queryFn: async () => {
@@ -40,11 +51,13 @@ export function useLocationStock(
         productId,
         variantId,
         locationId,
+        selection,
         async (id) => {
           const { variants, count } = await sdk.admin.productVariant.list({
             id,
             fields:
-              'id,product_id,manage_inventory,inventory_items.variant_id,inventory_items.inventory_item_id,inventory_items.required_quantity',
+              'id,product_id,options.option_id,options.value,manage_inventory,' +
+              'inventory_items.variant_id,inventory_items.inventory_item_id,inventory_items.required_quantity',
             limit: 2,
           });
           return count === 1 ? variants : [];

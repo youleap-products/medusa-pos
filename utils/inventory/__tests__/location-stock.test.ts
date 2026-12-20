@@ -23,6 +23,7 @@ const variant = {
   id: variantId,
   product_id: productId,
   manage_inventory: true,
+  options: [],
   inventory_items: [itemLink('item_a', 2), itemLink('item_b', 1)],
 };
 
@@ -37,7 +38,7 @@ describe('Medusa stock for a register location', () => {
     const listLevels = jest.fn(async (id: string) => [level(id, id === 'item_a' ? 7 : 10)]);
 
     await expect(
-      readMedusaLocationStock(productId, variantId, locationId, async () => [variant], listLevels),
+      readMedusaLocationStock(productId, variantId, locationId, {}, async () => [variant], listLevels),
     ).resolves.toEqual({ status: 'reported', units: 3 });
     expect(listLevels.mock.calls).toEqual([
       ['item_a', locationId],
@@ -58,6 +59,7 @@ describe('Medusa stock for a register location', () => {
         productId,
         variantId,
         locationId,
+        {},
         async () => [singleComponent],
         async (id) => [level(id, available)],
       ),
@@ -71,6 +73,7 @@ describe('Medusa stock for a register location', () => {
         productId,
         variantId,
         locationId,
+        {},
         async () => [singleComponent],
         async (id) => [level(id, Number.MAX_SAFE_INTEGER)],
       ),
@@ -83,6 +86,7 @@ describe('Medusa stock for a register location', () => {
         productId,
         variantId,
         locationId,
+        {},
         async () => [variant],
         async (id) => [level(id, id === 'item_a' ? -2 : 10)],
       ),
@@ -97,6 +101,7 @@ describe('Medusa stock for a register location', () => {
           productId,
           variantId,
           locationId,
+          {},
           async () => [variant],
           async (id) => (id === 'item_a' ? [...fixture] : [level(id, 10)]),
         ),
@@ -112,7 +117,7 @@ describe('Medusa stock for a register location', () => {
   ])('rejects malformed IDs before requesting inventory (%j, %j, %j)', async (product, id, location) => {
     const listVariants = jest.fn(async () => [variant]);
     const listLevels = jest.fn(async (itemId: string) => [level(itemId, 8)]);
-    await expect(readMedusaLocationStock(product, id, location, listVariants, listLevels)).resolves.toEqual({
+    await expect(readMedusaLocationStock(product, id, location, {}, listVariants, listLevels)).resolves.toEqual({
       status: 'unconfirmed',
     });
     expect(listVariants).not.toHaveBeenCalled();
@@ -126,7 +131,7 @@ describe('Medusa stock for a register location', () => {
       const listLevels = jest.fn(async (id: string) => [level(id, 8)]);
 
       await expect(
-        readMedusaLocationStock(productId, variantId, locationId, async () => [response], listLevels),
+        readMedusaLocationStock(productId, variantId, locationId, {}, async () => [response], listLevels),
       ).resolves.toEqual({ status: 'unconfirmed' });
       expect(listLevels).not.toHaveBeenCalled();
     },
@@ -140,7 +145,7 @@ describe('Medusa stock for a register location', () => {
       const listLevels = jest.fn(async (id: string) => [level(id, 8)]);
 
       await expect(
-        readMedusaLocationStock(productId, variantId, locationId, async () => [response], listLevels),
+        readMedusaLocationStock(productId, variantId, locationId, {}, async () => [response], listLevels),
       ).resolves.toEqual({ status: 'unconfirmed' });
       expect(listLevels).not.toHaveBeenCalled();
     },
@@ -152,7 +157,7 @@ describe('Medusa stock for a register location', () => {
     const listLevels = jest.fn(async (id: string) => [level(id, 8)]);
 
     await expect(
-      readMedusaLocationStock(productId, variantId, locationId, async () => [response], listLevels),
+      readMedusaLocationStock(productId, variantId, locationId, {}, async () => [response], listLevels),
     ).resolves.toEqual({ status: 'unconfirmed' });
     expect(listLevels).not.toHaveBeenCalled();
   });
@@ -162,9 +167,40 @@ describe('Medusa stock for a register location', () => {
     const listLevels = jest.fn(async (id: string) => [level(id, 10)]);
 
     await expect(
-      readMedusaLocationStock(productId, variantId, locationId, async () => [malformedVariant], listLevels),
+      readMedusaLocationStock(productId, variantId, locationId, {}, async () => [malformedVariant], listLevels),
     ).resolves.toEqual({ status: 'unconfirmed' });
     expect(listLevels).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { options: [{ option_id: 'size', value: 'L' }] },
+    { options: [{ option_id: 'other', value: 'M' }] },
+    { options: [{ option_id: 'size', value: 'M' }, { option_id: 'color', value: 'blue' }] },
+    { options: undefined },
+  ])('withholds stock when the live variant no longer matches the product page (%j)', async (change) => {
+    const listLevels = jest.fn(async (id: string) => [level(id, 8)]);
+    const listVariants = async () => [{ ...variant, ...change }];
+    await expect(
+      readMedusaLocationStock(productId, variantId, locationId, { size: 'M' }, listVariants, listLevels),
+    ).resolves.toEqual({ status: 'unconfirmed' });
+    expect(listLevels).not.toHaveBeenCalled();
+  });
+
+  it('matches the current option values regardless of their order', async () => {
+    const options = [
+      { option_id: 'color', value: 'blue' },
+      { option_id: 'size', value: 'M' },
+    ];
+    await expect(
+      readMedusaLocationStock(
+        productId,
+        variantId,
+        locationId,
+        { size: 'M', color: 'blue' },
+        async () => [{ ...variant, options }],
+        async (id) => [level(id, 8)],
+      ),
+    ).resolves.toEqual({ status: 'reported', units: 4 });
   });
 
   it('never treats an unmanaged variant without location evidence as stocked', async () => {
@@ -175,6 +211,7 @@ describe('Medusa stock for a register location', () => {
         productId,
         variantId,
         locationId,
+        {},
         async () => [{ ...variant, manage_inventory: false }],
         listLevels,
       ),

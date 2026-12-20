@@ -163,7 +163,9 @@ export function resolveStockVariant(
     : { status: 'unconfirmed' };
 }
 
-type InventoryVariant = Pick<AdminProductVariant, 'id' | 'product_id' | 'manage_inventory' | 'inventory_items'>;
+type InventoryVariant = Pick<AdminProductVariant, 'id' | 'product_id' | 'manage_inventory' | 'inventory_items'> & {
+  options?: StockVariantOption[] | null;
+};
 type LocationLevel = Pick<AdminInventoryLevel, 'inventory_item_id' | 'location_id' | 'available_quantity'>;
 
 const unconfirmed = { status: 'unconfirmed' } as const;
@@ -192,6 +194,7 @@ export async function readMedusaLocationStock(
   productId: string,
   variantId: string,
   locationId: string,
+  selection: Record<string, string>,
   listVariants: (variantId: string) => Promise<InventoryVariant[]>,
   listLevels: (inventoryItemId: string, locationId: string) => Promise<LocationLevel[]>,
 ): Promise<LocationStock> {
@@ -209,6 +212,12 @@ export async function readMedusaLocationStock(
     !Array.isArray(items) ||
     !items.length
   ) {
+    return unconfirmed;
+  }
+
+  // A catalog edit can keep the same variant ID but change its size or color while the page is open.
+  const options = Object.keys(selection).map((id) => ({ id }));
+  if (!Array.isArray(variant.options) || resolveStockVariant(options, [variant], selection).status !== 'matched') {
     return unconfirmed;
   }
 
