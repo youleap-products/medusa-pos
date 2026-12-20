@@ -164,6 +164,7 @@ export async function findCatalogVariants(
   // The barcode response can be the only source of a matching sibling variant.
   const barcodeTitles = new Map(codeProducts.map(({ id, title }) => [id, title]));
   const initialProducts = [...codeProducts, ...namedProducts];
+  const nameMatchedProductIds = new Set<string>();
   const unmatched: { product: AdminProduct; variant: AdminProductVariant }[] = [];
   for (const product of initialProducts) {
     // Different sizes may have no shared variant ID to expose a renamed product.
@@ -171,6 +172,9 @@ export async function findCatalogVariants(
       inconsistentVariant();
     }
     const nameMatches = lookup.source === 'text' && normalize(product.title).includes(term);
+    if (nameMatches) {
+      nameMatchedProductIds.add(product.id);
+    }
     for (const variant of product.variants ?? []) {
       if (nameMatches || matchesVariant(variant)) {
         addMatch(product, variant);
@@ -181,7 +185,13 @@ export async function findCatalogVariants(
   }
 
   // Recheck product search matches even if the variant response no longer matches the query.
-  const candidates = matchingVariants.filter((variant) => matches.has(variant.id) || matchesVariant(variant));
+  // A typed product name also covers sizes returned only by the variant query.
+  const candidates = matchingVariants.filter(
+    (variant) =>
+      matches.has(variant.id) ||
+      matchesVariant(variant) ||
+      (variant.product_id && nameMatchedProductIds.has(variant.product_id)),
+  );
   const parents = new Set<string>();
   for (const variant of candidates) {
     if (!validId(variant.product_id)) {

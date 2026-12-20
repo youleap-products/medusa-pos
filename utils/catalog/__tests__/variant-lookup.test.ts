@@ -767,3 +767,44 @@ it('stops when a typed product disappears from the channel before its matching S
     ),
   ).rejects.toThrow('conflicting variant details');
 });
+
+it('includes a size returned only by variant search when the typed name matches its product', async () => {
+  const small = variant('v1', 'p1', { title: '10', sku: 'ABC' });
+  const large = variant('v2', 'p1', { title: '12', sku: 'XYZ' });
+  const matches = await findCatalogVariants(
+    { ...exactLookup, source: 'text' },
+    async ({ q, id }) => {
+      if (q) return { products: [product('p1', [small], 'ABC Ring')], count: 1 };
+      return id ? { products: [product('p1', [], 'ABC Ring')], count: 1 } : emptyProducts();
+    },
+    async () => ({ variants: [large], count: 1 }),
+  );
+
+  expect(matches.map(getScanMatchLabel)).toEqual(['ABC Ring · 10 · ABC', 'ABC Ring · 12 · XYZ']);
+  expect(getInitialScanSelection(matches)).toBeNull();
+});
+
+it('stops if the named product leaves the channel before another size is verified', async () => {
+  const small = variant('v1', 'p1', { title: '10', sku: 'ABC' });
+  const large = variant('v2', 'p1', { title: '12', sku: 'XYZ' });
+  await expect(
+    findCatalogVariants(
+      { ...exactLookup, source: 'text' },
+      async ({ q }) => (q ? { products: [product('p1', [small], 'ABC Ring')], count: 1 } : emptyProducts()),
+      async () => ({ variants: [large], count: 1 }),
+    ),
+  ).rejects.toThrow('conflicting variant details');
+});
+
+it('ignores a size returned only by product name when the camera reads an exact barcode', async () => {
+  const small = variant('v1', 'p1', { title: '10', barcode: 'ABC' });
+  const large = variant('v2', 'p1', { title: '12', barcode: 'XYZ' });
+  const matches = await findCatalogVariants(
+    exactLookup,
+    async () => ({ products: [product('p1', [small], 'ABC Ring')], count: 1 }),
+    async () => ({ variants: [large], count: 1 }),
+  );
+
+  expect(matches.map(getScanMatchLabel)).toEqual(['ABC Ring · 10 · ABC']);
+  expect(getInitialScanSelection(matches)).toBe('v1');
+});
