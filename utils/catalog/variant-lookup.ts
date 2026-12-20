@@ -164,8 +164,10 @@ export async function findCatalogVariants(
   // The barcode response can be the only source of a matching sibling variant.
   const barcodeTitles = new Map(codeProducts.map(({ id, title }) => [id, title]));
   for (const product of codeProducts) {
+    // A typed product name also matches sizes returned only by the barcode query.
+    const nameMatches = lookup.source === 'text' && normalize(product.title).includes(term);
     for (const variant of product.variants ?? []) {
-      if (matchesVariant(variant)) {
+      if (nameMatches || matchesVariant(variant)) {
         addMatch(product, variant);
       }
     }

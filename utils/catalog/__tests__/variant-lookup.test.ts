@@ -623,3 +623,28 @@ it('rejects a renamed product when text and barcode searches return different si
     ),
   ).rejects.toThrow('conflicting variant details');
 });
+
+it('requires a choice for a typed product name even when only the barcode response includes both sizes', async () => {
+  const small = variant('v1', 'p1', { title: '10', barcode: 'ABC' });
+  const large = variant('v2', 'p1', { title: '12', barcode: 'XYZ' });
+  const matches = await findCatalogVariants(
+    { ...exactLookup, source: 'text' },
+    async ({ q }) => ({ products: [product('p1', q ? [small] : [small, large], 'ABC Ring')], count: 1 }),
+    emptyVariants,
+  );
+
+  expect(matches.map((match) => match.variant.id)).toEqual(['v1', 'v2']);
+  expect(getInitialScanSelection(matches)).toBeNull();
+});
+
+it('does not expand a camera barcode to every size of a product named after the code', async () => {
+  const small = variant('v1', 'p1', { title: '10', barcode: 'ABC' });
+  const large = variant('v2', 'p1', { title: '12', barcode: 'XYZ' });
+  const matches = await findCatalogVariants(
+    exactLookup,
+    async () => ({ products: [product('p1', [small, large], 'ABC Ring')], count: 1 }),
+    emptyVariants,
+  );
+
+  expect(getInitialScanSelection(matches)).toBe('v1');
+});
