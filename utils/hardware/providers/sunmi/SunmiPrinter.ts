@@ -13,8 +13,16 @@ import { getSunmiService } from './sunmi-service';
 export class SunmiPrinter implements Printer {
   async printReceipt(data: ReceiptData, mode?: 'diagnostic'): Promise<void> {
     const service = getSunmiService();
-    // A partial native bridge cannot flush the buffer. Leave it untouched.
-    if (typeof service?.commitPrinterBuffer !== 'function') {
+    // Check every command before putting any receipt data in the native buffer.
+    if (
+      typeof service?.commitPrinterBuffer !== 'function' ||
+      typeof service.printerInit !== 'function' ||
+      typeof service.setAlignment !== 'function' ||
+      typeof service.setFontSize !== 'function' ||
+      typeof service.setFontWeight !== 'function' ||
+      typeof service.printerText !== 'function' ||
+      typeof service.lineWrap !== 'function'
+    ) {
       throw new Error('The Sunmi printer service is unavailable.');
     }
     try {

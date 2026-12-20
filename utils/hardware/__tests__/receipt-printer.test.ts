@@ -122,6 +122,17 @@ describe('receipt printer diagnostics', () => {
     expect(commitPrinterBuffer).toHaveBeenCalledTimes(1);
   });
 
+  it('avoids buffering receipt text if the final line wrap command is missing', async () => {
+    const commitPrinterBuffer = jest.fn();
+    const printer = mockPrinter(commitPrinterBuffer);
+    Reflect.deleteProperty(printer, 'lineWrap');
+
+    await expect(hardwareService.testPrinter()).rejects.toThrow('service is unavailable');
+    expect(printer.printerInit).not.toHaveBeenCalled();
+    expect(printer.printerText).not.toHaveBeenCalled();
+    expect(commitPrinterBuffer).not.toHaveBeenCalled();
+  });
+
   it('skips a partial printer bridge without rejecting the completed sale', async () => {
     const printer = mockPrinter(undefined);
 
