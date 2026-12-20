@@ -83,15 +83,10 @@ export class CaspitAdapter implements PaymentProvider {
       assertAndroid();
       const config = await getCaspitConfig();
       const xml = buildChargeXml(params, config);
-      console.log('[Caspit] charge params:', JSON.stringify(params));
-      console.log('[Caspit] charge XML:', xml);
       const rawXml = await sendWithTimeout(xml);
-      console.log('[Caspit] raw response:', rawXml);
       const result = parseResponse(rawXml);
-      console.log('[Caspit] parsed result:', JSON.stringify(result));
       return result;
     } catch (err: any) {
-      console.log('[Caspit] charge error:', err?.code, err?.message);
       return handleError(err);
     }
   }
