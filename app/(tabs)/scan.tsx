@@ -5,7 +5,9 @@ import { Zap } from '@/components/icons/zap';
 import { ZapOff } from '@/components/icons/zap-off';
 import { Button } from '@/components/ui/Button';
 import { Text } from '@/components/ui/Text';
+import { useMedusaSdk } from '@/contexts/auth';
 import { useSettings } from '@/contexts/settings';
+import { addVerifiedScan } from '@/utils/catalog/scan-cart';
 import { getCameraControl, selectScanVariant, takeScanConfirmation } from '@/utils/catalog/scanner-control';
 import {
   CatalogLookupError,
@@ -14,6 +16,7 @@ import {
   VariantLookup,
   VariantMatch,
 } from '@/utils/catalog/variant-lookup';
+import { draftOrderStorage } from '@/utils/storage';
 import { useIsFocused } from '@react-navigation/native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { router } from 'expo-router';
@@ -28,6 +31,9 @@ export default function ScanScreen() {
   const [permission, requestPermission] = useCameraPermissions();
   const { data: settings } = useSettings();
   const salesChannelId = settings?.sales_channel?.id;
+  const sdk = useMedusaSdk();
+  const [checkingCart, setCheckingCart] = useState(false);
+  const [inspectCart, setInspectCart] = useState(false);
   const lookup = useVariantLookup();
   const addToDraftOrder = useAddToDraftOrder({ retry: false });
   const [torch, setTorch] = useState(false);
@@ -53,7 +59,7 @@ export default function ScanScreen() {
 
   async function findVariants(rawInput: string, source: VariantLookup['source']) {
     const term = rawInput.trim();
-    if (!term || !focused || lookupInFlight.current || addInFlight.current) {
+    if (inspectCart || !term || !focused || lookupInFlight.current || addInFlight.current) {
       return;
     }
     if (source === 'camera' && !armedRef.current) {
@@ -96,24 +102,39 @@ export default function ScanScreen() {
     }
 
     addInFlight.current = true;
+    setCheckingCart(true);
     setFeedback(null);
     try {
-      await addToDraftOrder.mutateAsync({ items: [{ quantity: 1, variant_id: match.variant.id }] });
+      await addVerifiedScan(match.variant.id, result.salesChannelId, {
+        activeId: () => draftOrderStorage.get(),
+        read: async (id) => {
+          const { draft_order } = await sdk.admin.draftOrder.retrieve(id, {
+            fields: '+sales_channel_id',
+          });
+          return draft_order;
+        },
+        add: async () => {
+          const response = await addToDraftOrder.mutateAsync({ items: [{ quantity: 1, variant_id: match.variant.id }] });
+          return response.draft_order_preview?.id;
+        },
+      });
       setFeedback(`Added one ${match.product.title} to the cart.`);
     } catch {
-      setFeedback('The cart update could not be confirmed. Check the cart before adding this item again.');
+      setInspectCart(true);
+      setFeedback('Cart update unconfirmed. Check the cart before scanning again.');
     } finally {
       setResult(null);
+      setCheckingCart(false);
       addInFlight.current = false;
     }
   }
 
-  const busy = lookup.isPending || addToDraftOrder.isPending;
+  const busy = checkingCart || lookup.isPending || addToDraftOrder.isPending;
   const control = getCameraControl({
     granted: !!permission?.granted,
     focused,
     hasChannel: !!salesChannelId,
-    busy,
+    busy: busy || inspectCart,
     armed: cameraArmed,
   });
 
@@ -184,7 +205,7 @@ export default function ScanScreen() {
             placeholder="Product name, SKU or barcode"
             accessibilityLabel="Product name, SKU or barcode"
             value={input}
-            editable={!busy}
+            editable={!busy && !inspectCart}
             autoCapitalize="none"
             autoCorrect={false}
             returnKeyType="search"
@@ -198,13 +219,24 @@ export default function ScanScreen() {
           />
           <Button
             isPending={lookup.isPending}
-            disabled={!input.trim() || busy}
+            disabled={!input.trim() || busy || inspectCart}
             onPress={() => void findVariants(input, 'text')}
           >
             Search
           </Button>
         </View>
         {feedback && <Text accessibilityLiveRegion="polite">{feedback}</Text>}
+        {inspectCart && (
+          <Button
+            onPress={() => {
+              router.push('/cart');
+              setInspectCart(false);
+              setFeedback(null);
+            }}
+          >
+            Check cart
+          </Button>
+        )}
         {result && (
           <View className="max-h-64 shrink gap-2">
             {result.matches.length === 0 ? (
@@ -240,7 +272,7 @@ export default function ScanScreen() {
                   })}
                 </ScrollView>
                 <Button
-                  isPending={addToDraftOrder.isPending}
+                  isPending={checkingCart}
                   disabled={!selectedId || busy}
                   onPress={() => void addSelected()}
                 >
