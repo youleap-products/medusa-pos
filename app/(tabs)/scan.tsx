@@ -6,6 +6,7 @@ import { ZapOff } from '@/components/icons/zap-off';
 import { Button } from '@/components/ui/Button';
 import { Text } from '@/components/ui/Text';
 import { useSettings } from '@/contexts/settings';
+import { getCameraControl } from '@/utils/catalog/scanner-control';
 import {
   CatalogLookupError,
   getInitialScanSelection,
@@ -105,7 +106,24 @@ export default function ScanScreen() {
     }
   }
 
-  function scanAgain() {
+  const busy = lookup.isPending || addToDraftOrder.isPending;
+  const control = getCameraControl({
+    granted: !!permission?.granted,
+    focused,
+    hasChannel: !!salesChannelId,
+    busy,
+    armed: cameraArmed,
+  });
+
+  function toggleScanner() {
+    // A frame or a second press can arrive before React renders the new state.
+    if (!control || lookupInFlight.current || addInFlight.current || armedRef.current !== cameraArmed) {
+      return;
+    }
+    if (control === 'pause') {
+      armCamera(false);
+      return;
+    }
     Keyboard.dismiss();
     setFeedback(null);
     setResult(null);
@@ -113,9 +131,8 @@ export default function ScanScreen() {
     armCamera(true);
   }
 
-  const busy = lookup.isPending || addToDraftOrder.isPending;
   const labels = result?.matches.map(getScanMatchLabel) ?? [];
-  const cameraEnabled = !!permission?.granted && !!salesChannelId && cameraArmed && focused && !busy;
+  const cameraEnabled = control === 'pause';
 
   return (
     <SafeAreaView className="flex-1 bg-black">
@@ -124,7 +141,7 @@ export default function ScanScreen() {
           <CameraView
             style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
             facing="back"
-            enableTorch={torch}
+            enableTorch={cameraEnabled && torch}
             onBarcodeScanned={cameraEnabled ? ({ data }) => void findVariants(data, 'camera') : undefined}
             barcodeScannerSettings={{
               barcodeTypes: ['ean13', 'ean8', 'upc_a', 'upc_e', 'code128', 'code93', 'code39'],
@@ -141,7 +158,7 @@ export default function ScanScreen() {
           >
             <X size={32} color="white" />
           </TouchableOpacity>
-          {permission?.granted && (
+          {cameraEnabled && (
             <TouchableOpacity
               className="h-12 w-12 items-center justify-center"
               accessibilityLabel="Toggle scanner light"
@@ -228,9 +245,9 @@ export default function ScanScreen() {
             )}
           </View>
         )}
-        {permission?.granted && !cameraArmed && (
-          <Button disabled={busy} variant="outline" onPress={scanAgain}>
-            Scan another code
+        {control && (
+          <Button variant="outline" onPress={toggleScanner}>
+            {cameraEnabled ? 'Scan ready · Pause' : result || feedback ? 'Scan another code' : 'Resume scanner'}
           </Button>
         )}
       </View>
