@@ -39,6 +39,27 @@ describe('receipt printer diagnostics', () => {
     jest.mocked(isHardwareEnabled).mockReturnValue(true);
   });
 
+  it.each([0, '00042', 'A-001'])('preserves a printable order reference (%#)', async (orderNumber) => {
+    const printer = mockPrinter(jest.fn());
+    await hardwareService.printReceipt({ ...receipt, orderNumber });
+    expect(printer.printerText).toHaveBeenCalledWith(`Order #${orderNumber}\n`);
+    expect(printer.commitPrinterBuffer).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['42\nOrder #999', '42\x1b@', '4\u202e2', Number.MAX_SAFE_INTEGER + 1])(
+    'never prints an altered or ambiguous order reference (%#)',
+    async (orderNumber) => {
+      const printer = mockPrinter(jest.fn());
+      await hardwareService.printReceipt({ ...receipt, orderNumber });
+      const output = printer.printerText.mock.calls.flat().join('');
+      expect(output).toContain('Order reference unavailable\n');
+      expect(output).not.toContain('Order #');
+      expect(output).not.toContain(String(orderNumber));
+      expect(output).toContain('Total: 1.00 ILS\n');
+      expect(printer.commitPrinterBuffer).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it.each(['\r\n', '\x1b', '\x1d', '\u0085', '\u2028', '\u2029', '\u202e', '\u2066'])(
     'keeps catalog text on one line without changing the order reference (%#)',
     async (separator) => {

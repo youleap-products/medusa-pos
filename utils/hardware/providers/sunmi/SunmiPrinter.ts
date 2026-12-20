@@ -1,6 +1,10 @@
 import { PrintStatusUnknownError, type Printer, type ReceiptData } from '../../types';
 import { getSunmiService } from './sunmi-service';
 
+// Native printer controls, line separators and directional overrides.
+// eslint-disable-next-line no-control-regex
+const unsafePrintText = /[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]+/g;
+
 const printerCommands = [
   'commitPrinterBuffer',
   'printerInit',
@@ -63,7 +67,13 @@ export class SunmiPrinter implements Printer {
     p.printerText(mode === 'diagnostic' ? 'PRINTER TEST - NOT A RECEIPT\n' : 'RECEIPT\n');
     p.setFontWeight(false);
     p.setFontSize(24);
-    if (data.orderNumber) p.printerText(`Order #${data.orderNumber}\n`);
+    const reference = data.orderNumber;
+    if (reference != null && reference !== '') {
+      // Never rewrite an identifier into a different, plausible order number.
+      const printable =
+        typeof reference === 'number' ? Number.isSafeInteger(reference) : reference.search(unsafePrintText) < 0;
+      p.printerText(printable ? `Order #${reference}\n` : 'Order reference unavailable\n');
+    }
     p.printerText(`${new Date().toLocaleString()}\n`);
     p.printerText('--------------------------------\n');
   }
@@ -73,8 +83,7 @@ export class SunmiPrinter implements Printer {
     for (const item of data.items) {
       const lineTotal = fmt(item.unitPrice * item.quantity, data.currencyCode);
       // Keep catalog text from adding receipt lines or sending printer controls.
-      // eslint-disable-next-line no-control-regex
-      const title = item.title.replace(/[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]+/g, ' ');
+      const title = item.title.replace(unsafePrintText, ' ');
       p.printerText(`${title}\n`);
       p.printerText(`  x${item.quantity}  ${fmt(item.unitPrice, data.currencyCode)}   ${lineTotal}\n`);
     }
