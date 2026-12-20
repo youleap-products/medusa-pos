@@ -102,6 +102,50 @@ export async function isStockProductInChannel(
   );
 }
 
+type StockDraft = {
+  draft_order: {
+    sales_channel_id?: string | null;
+    items?: { variant_id?: string | null; quantity: number }[] | null;
+  };
+} | null;
+
+// A draft can survive a register channel change and contain several lines for one variant.
+export function getStockDemand(
+  query: StockQuery<StockDraft>,
+  isRestoring: boolean,
+  salesChannelId: string,
+  variantId: string,
+  quantity: number,
+) {
+  if (!isCurrentStockQuery(query, isRestoring) || !Number.isSafeInteger(quantity) || quantity <= 0) {
+    return undefined;
+  }
+
+  // Only an explicit null from useCurrentDraftOrder means there is no active draft.
+  if (query.data === null) {
+    return quantity;
+  }
+
+  const draft = query.data?.draft_order;
+  if (!draft || draft.sales_channel_id !== salesChannelId || !Array.isArray(draft.items)) {
+    return undefined;
+  }
+
+  let total = quantity;
+  for (const item of draft.items) {
+    if (!isStockId(item?.variant_id)) {
+      return undefined;
+    }
+    if (item.variant_id === variantId) {
+      if (!Number.isSafeInteger(item.quantity) || item.quantity <= 0) {
+        return undefined;
+      }
+      total += item.quantity;
+    }
+  }
+  return Number.isSafeInteger(total) ? total : undefined;
+}
+
 type LocationStockDisplay =
   | { status: 'checking' }
   | { status: 'unconfirmed' }
@@ -110,14 +154,13 @@ type LocationStockDisplay =
 export function getLocationStockDisplay(
   query: StockQuery<LocationStock>,
   isRestoring: boolean,
-  quantity: number,
+  quantity: number | undefined,
 ): LocationStockDisplay {
   if (isRestoring || query.isFetching) {
     return { status: 'checking' };
   }
 
-  // A large typed quantity can be rounded or overflow before the stock comparison.
-  if (!Number.isFinite(quantity) || Math.abs(quantity) > Number.MAX_SAFE_INTEGER) {
+  if (quantity === undefined || !Number.isSafeInteger(quantity) || quantity <= 0) {
     return unconfirmed;
   }
 

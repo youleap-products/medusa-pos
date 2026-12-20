@@ -1,5 +1,6 @@
 import {
   getLocationStockDisplay,
+  getStockDemand,
   getStockLocation,
   isCurrentStockProduct,
   isLocationLinkedToChannel,
@@ -499,6 +500,72 @@ describe('register location for stock reads', () => {
   });
 });
 
+describe('stock demand for the current draft', () => {
+  const channelId = 'sc_register';
+  const line = { variant_id: variantId, quantity: 2 };
+  const draft = {
+    isFetchedAfterMount: true,
+    isFetching: false,
+    isPaused: false,
+    isSuccess: true,
+    data: { draft_order: { sales_channel_id: channelId, items: [line] } },
+  };
+
+  it('compares the proposed cart total for this variant only with stock at the register', () => {
+    const items = [line, { ...line, variant_id: 'variant_other', quantity: 12 }, { ...line, quantity: 1 }];
+    const data = { draft_order: { ...draft.data.draft_order, items } };
+    const stock = { ...draft, data: { status: 'reported' as const, units: 4 } };
+    const total = getStockDemand({ ...draft, data }, false, channelId, variantId, 2);
+    expect(total).toBe(5);
+    expect(getLocationStockDisplay(stock, false, total)).toEqual({
+      status: 'reported',
+      units: 4,
+      exceedsStock: true,
+    });
+    const exact = getStockDemand(draft, false, channelId, variantId, 2);
+    expect(getLocationStockDisplay(stock, false, exact)).toEqual({
+      status: 'reported',
+      units: 4,
+      exceedsStock: false,
+    });
+  });
+
+  it('compares just the selection when there is no draft or the draft has no items', () => {
+    const empty = { draft_order: { sales_channel_id: channelId, items: [] } };
+    expect(getStockDemand({ ...draft, data: null }, false, channelId, variantId, 2)).toBe(2);
+    expect(getStockDemand({ ...draft, data: empty }, false, channelId, variantId, 2)).toBe(2);
+  });
+
+  it.each(['sc_other', null, undefined])('rejects a draft outside the register channel (%j)', (channel) => {
+    const data = { draft_order: { ...draft.data.draft_order, sales_channel_id: channel } };
+    expect(getStockDemand({ ...draft, data }, false, channelId, variantId, 1)).toBeUndefined();
+  });
+
+  it.each([{ isFetchedAfterMount: false }, { isFetching: true }, { isPaused: true }, { isSuccess: false }])(
+    'never treats an unresolved draft as an empty cart (%j)',
+    (state) => {
+      expect(getStockDemand({ ...draft, ...state }, false, channelId, variantId, 1)).toBeUndefined();
+    },
+  );
+
+  it('requires a current item list before comparing stock', () => {
+    const data = { draft_order: { sales_channel_id: channelId } };
+    expect(getStockDemand(draft, true, channelId, variantId, 1)).toBeUndefined();
+    expect(getStockDemand({ ...draft, data }, false, channelId, variantId, 1)).toBeUndefined();
+    expect(getStockDemand({ ...draft, data: undefined }, false, channelId, variantId, 1)).toBeUndefined();
+  });
+
+  it.each([
+    { variant_id: null },
+    { quantity: -1 },
+    { quantity: 0.5 },
+    { quantity: Number.MAX_SAFE_INTEGER },
+  ])('leaves ambiguous or unsafe totals unconfirmed (%j)', (change) => {
+    const data = { draft_order: { ...draft.data.draft_order, items: [{ ...line, ...change }] } };
+    expect(getStockDemand({ ...draft, data }, false, channelId, variantId, 1)).toBeUndefined();
+  });
+});
+
 describe('register location stock display', () => {
   const fresh = {
     isFetchedAfterMount: true,
@@ -521,8 +588,8 @@ describe('register location stock display', () => {
     expect(getLocationStockDisplay({ ...fresh, isSuccess: false }, false, 1)).toEqual({ status: 'unconfirmed' });
   });
 
-  it.each([NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])(
-    'does not compare an invalid selected quantity (%s) against the reported stock',
+  it.each([undefined, 0, -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])(
+    'does not compare missing or invalid demand (%s) against the reported stock',
     (quantity) => {
       expect(getLocationStockDisplay(fresh, false, quantity)).toEqual({ status: 'unconfirmed' });
     },

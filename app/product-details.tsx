@@ -1,4 +1,4 @@
-import { useAddToDraftOrder } from '@/api/hooks/draft-orders';
+import { useAddToDraftOrder, useCurrentDraftOrder } from '@/api/hooks/draft-orders';
 import { useLocationStock } from '@/api/hooks/location-stock';
 import { useProduct } from '@/api/hooks/products';
 import { ProductDetailsSkeleton } from '@/components/skeletons/ProductDetailsSkeleton';
@@ -10,6 +10,7 @@ import { Text } from '@/components/ui/Text';
 import { useSettings } from '@/contexts/settings';
 import {
   getLocationStockDisplay,
+  getStockDemand,
   getStockLocation,
   isCurrentStockProduct,
   resolveStockVariant,
@@ -121,19 +122,23 @@ const ProductDetails: React.FC<{ animateOut: (callback?: () => void) => void }> 
     ? resolveStockVariant(product?.options ?? [], product?.variants ?? [], selectedOptions)
     : ({ status: 'unconfirmed' } as const);
   const stockLocation = getStockLocation(settings, isRestoring);
+  const draft = useCurrentDraftOrder();
+  const variantId = stockSelection.status === 'matched' ? stockSelection.variantId : undefined;
+  const demand =
+    variantId && stockLocation
+      ? getStockDemand(draft, isRestoring, stockLocation.salesChannelId, variantId, quantity)
+      : undefined;
   const locationStock = useLocationStock(
     productId,
     product?.title ?? '',
     selectedOptions,
-    stockSelection.status === 'matched' ? stockSelection.variantId : undefined,
+    demand === undefined ? undefined : variantId,
     stockLocation,
   );
   const stockDisplay =
-    isRestoring || settings.isFetching || productQuery.isFetching
+    isRestoring || settings.isFetching || productQuery.isFetching || draft.isFetching
       ? ({ status: 'checking' } as const)
-      : stockSelection.status === 'matched' && stockLocation
-        ? getLocationStockDisplay(locationStock, isRestoring, quantity)
-        : ({ status: 'unconfirmed' } as const);
+      : getLocationStockDisplay(locationStock, isRestoring, demand);
   const addToDraftOrder = useAddToDraftOrder({
     onError: (error) => {
       console.error('Error adding items to draft order:', error);
@@ -296,7 +301,8 @@ const ProductDetails: React.FC<{ animateOut: (callback?: () => void) => void }> 
               </Text>
               {stockDisplay.status === 'reported' && stockDisplay.exceedsStock && (
                 <Text accessibilityLiveRegion="polite" className="text-sm text-error-500">
-                  You selected more than the reported stock. Review the quantity before adding to cart.
+                  This would bring the cart total for this variant to {demand} {demand === 1 ? 'unit' : 'units'},
+                  exceeding the reported stock. Review the quantity before adding.
                 </Text>
               )}
               <Text className="text-sm text-gray-500">Pickup availability is unconfirmed.</Text>
