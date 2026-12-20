@@ -1,4 +1,4 @@
-import type { Printer, ReceiptData } from '../../types';
+import { PrintStatusUnknownError, type Printer, type ReceiptData } from '../../types';
 import { getSunmiService } from './sunmi-service';
 
 /**
@@ -40,7 +40,7 @@ export class SunmiPrinter implements Printer {
       service.commitPrinterBuffer();
     } catch {
       // The bridge cannot tell us whether the printer accepted the buffer.
-      throw new Error('Print status unknown. Check the paper before retrying.');
+      throw new PrintStatusUnknownError();
     }
   }
 

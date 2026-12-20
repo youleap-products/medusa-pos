@@ -70,7 +70,7 @@ const FeatureCard: React.FC<{
 
       <View className="mt-3 flex-row items-center justify-between gap-3">
         <Text className="flex-1 text-xs text-gray-400" accessibilityLiveRegion="polite">
-          {status === 'failed' ? errorMessage : status === 'ok' ? feature.sentMessage : ''}
+          {status === 'ok' ? feature.sentMessage : errorMessage ?? ''}
         </Text>
         <Button
           variant="outline"

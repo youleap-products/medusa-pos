@@ -1,4 +1,5 @@
 import { createHardwareDiagnostic } from '../diagnostic';
+import { PrintStatusUnknownError } from '../types';
 
 describe('hardware test feedback', () => {
   beforeEach(() => {
@@ -11,14 +12,15 @@ describe('hardware test feedback', () => {
 
   it('keeps an uncertain print result visible for its own full interval', async () => {
     const update = jest.fn();
-    const test = jest.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('Print status unknown'));
+    const error = new PrintStatusUnknownError();
+    const test = jest.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(error);
     const diagnostic = createHardwareDiagnostic(test, update);
 
     await diagnostic.run();
     jest.advanceTimersByTime(2400);
     await diagnostic.run();
     jest.advanceTimersByTime(2499);
-    expect(update).toHaveBeenLastCalledWith({ status: 'failed', errorMessage: 'Print status unknown' });
+    expect(update).toHaveBeenLastCalledWith({ status: 'unknown', errorMessage: error.message });
     jest.advanceTimersByTime(1);
     expect(update).toHaveBeenLastCalledWith({ status: 'idle' });
     expect(test).toHaveBeenCalledTimes(2);

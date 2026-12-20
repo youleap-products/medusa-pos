@@ -1,5 +1,7 @@
+import { PrintStatusUnknownError } from './types';
+
 export type DiagnosticResult = {
-  status: 'idle' | 'running' | 'ok' | 'failed';
+  status: 'idle' | 'running' | 'ok' | 'failed' | 'unknown';
   errorMessage?: string;
 };
 
@@ -24,7 +26,10 @@ export function createHardwareDiagnostic(test: () => Promise<void>, update: (res
       if (pending === attempt) update({ status: 'ok' });
     } catch (error) {
       if (pending === attempt) {
-        update({ status: 'failed', errorMessage: error instanceof Error ? error.message : 'Unknown error' });
+        update({
+          status: error instanceof PrintStatusUnknownError ? 'unknown' : 'failed',
+          errorMessage: error instanceof Error ? error.message : 'Unknown error',
+        });
       }
     } finally {
       if (pending === attempt) {

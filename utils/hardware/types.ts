@@ -34,6 +34,13 @@ export interface ReceiptData {
   changeDue?: number;
 }
 
+/** A buffer commit may have reached the printer even when the bridge throws. */
+export class PrintStatusUnknownError extends Error {
+  constructor() {
+    super('Print status unknown. Check the paper before retrying.');
+  }
+}
+
 export interface Printer {
   /** Dispatch a receipt to the printer. Dispatch does not confirm paper output. */
   printReceipt(data: ReceiptData, mode?: 'diagnostic'): Promise<void>;

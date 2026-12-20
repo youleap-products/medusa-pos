@@ -1,3 +1,4 @@
+import { createHardwareDiagnostic } from '../diagnostic';
 import { hardwareService } from '../HardwareService';
 import { NoopPrinter } from '../providers/noop/NoopPrinter';
 import { getSunmiService } from '../providers/sunmi/sunmi-service';
@@ -227,6 +228,35 @@ describe('receipt printer diagnostics', () => {
 
     await expect(hardwareService.testPrinter()).rejects.toThrow('Print status unknown. Check the paper before retrying.');
     expect(commitPrinterBuffer).toHaveBeenCalledTimes(1);
+  });
+
+  it('distinguishes an uncertain commit from a failed setup in the settings screen', async () => {
+    const commit = jest.fn(() => {
+      throw new Error('native diagnostic details');
+    });
+    const printer = mockPrinter(commit);
+    const update = jest.fn();
+    const diagnostic = createHardwareDiagnostic(() => hardwareService.testPrinter(), update);
+    try {
+      await diagnostic.run();
+      expect(update).toHaveBeenLastCalledWith({
+        status: 'unknown',
+        errorMessage: 'Print status unknown. Check the paper before retrying.',
+      });
+      expect(commit).toHaveBeenCalledTimes(1);
+
+      printer.printerInit.mockImplementationOnce(() => {
+        throw new Error('native diagnostic details');
+      });
+      await diagnostic.run();
+      expect(update).toHaveBeenLastCalledWith({
+        status: 'failed',
+        errorMessage: 'Could not send the receipt to the Sunmi printer.',
+      });
+      expect(commit).toHaveBeenCalledTimes(1);
+    } finally {
+      diagnostic.clearFeedback();
+    }
   });
 
   it('does not retry or reject optional sale printing after a failed buffer commit', async () => {
