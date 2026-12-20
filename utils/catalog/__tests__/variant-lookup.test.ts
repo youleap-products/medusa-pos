@@ -678,3 +678,52 @@ it('rejects a SKU that starts matching only in the later variant search', async 
     ),
   ).rejects.toThrow('conflicting variant details');
 });
+
+it('rejects a recovered barcode if its original product had no variants and has since been renamed', async () => {
+  const recovered = variant('v1', 'p1', { barcode: 'ABC' });
+  await expect(
+    findCatalogVariants(
+      exactLookup,
+      async ({ id }) => ({ products: [product('p1', [], id ? 'Bracelet' : 'Ring')], count: 1 }),
+      async () => ({ variants: [recovered], count: 1 }),
+    ),
+  ).rejects.toThrow('conflicting variant details');
+});
+
+it('rejects a recovered SKU if the typed search showed only a sibling under a different product name', async () => {
+  const sibling = variant('v1', 'p1', { sku: 'DEF' });
+  const recovered = variant('v2', 'p1', { sku: 'ABC' });
+  await expect(
+    findCatalogVariants(
+      { ...exactLookup, source: 'text' },
+      async ({ q, id }) => {
+        if (q) return { products: [product('p1', [sibling], 'Ring')], count: 1 };
+        return id ? { products: [product('p1', [], 'Bracelet')], count: 1 } : emptyProducts();
+      },
+      async () => ({ variants: [recovered], count: 1 }),
+    ),
+  ).rejects.toThrow('conflicting variant details');
+});
+
+it('keeps a recovered barcode selectable when its product name is unchanged', async () => {
+  const recovered = variant('v1', 'p1', { barcode: 'ABC', options: size('12') });
+  const matches = await findCatalogVariants(
+    exactLookup,
+    async () => ({ products: [product('p1', [], 'Ring')], count: 1 }),
+    async () => ({ variants: [recovered], count: 1 }),
+  );
+
+  expect(matches.map(getScanMatchLabel)).toEqual(['Ring · 12 · ABC']);
+  expect(getInitialScanSelection(matches)).toBe('v1');
+});
+
+it('stops when a typed product disappears from the channel before its matching SKU is recovered', async () => {
+  const recovered = variant('v1', 'p1', { sku: 'ABC' });
+  await expect(
+    findCatalogVariants(
+      { ...exactLookup, source: 'text' },
+      async ({ q }) => (q ? { products: [product('p1', [], 'Ring')], count: 1 } : emptyProducts()),
+      async () => ({ variants: [recovered], count: 1 }),
+    ),
+  ).rejects.toThrow('conflicting variant details');
+});

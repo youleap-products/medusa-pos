@@ -163,8 +163,9 @@ export async function findCatalogVariants(
 
   // The barcode response can be the only source of a matching sibling variant.
   const barcodeTitles = new Map(codeProducts.map(({ id, title }) => [id, title]));
+  const initialProducts = [...codeProducts, ...namedProducts];
   const unmatched: { product: AdminProduct; variant: AdminProductVariant }[] = [];
-  for (const product of [...codeProducts, ...namedProducts]) {
+  for (const product of initialProducts) {
     // Different sizes may have no shared variant ID to expose a renamed product.
     if (barcodeTitles.has(product.id) && barcodeTitles.get(product.id) !== product.title) {
       inconsistentVariant();
@@ -204,9 +205,9 @@ export async function findCatalogVariants(
       scopedProductsById.set(product.id, product);
     }
   }
-  // A sibling can trigger a channel recheck for a product we already matched.
-  // A missing or renamed parent invalidates all its earlier matches.
-  for (const { product } of matches.values()) {
+  // A variant query can recover a code missing from the original product page.
+  // Check the parent even when none of its original variants matched.
+  for (const product of initialProducts) {
     if (parents.has(product.id)) {
       const scoped = scopedProductsById.get(product.id);
       if (!scoped || scoped.title !== product.title) {
