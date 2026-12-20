@@ -1,4 +1,4 @@
-import { getCameraControl } from '../scanner-control';
+import { getCameraControl, takeScanConfirmation } from '../scanner-control';
 
 const active = { granted: true, focused: true, hasChannel: true, busy: false, armed: true };
 
@@ -19,4 +19,26 @@ it('does not advertise scan readiness without permission, tab focus or a registe
     expect(getCameraControl({ ...active, focused: false, armed })).toBeNull();
     expect(getCameraControl({ ...active, hasChannel: false, armed })).toBeNull();
   }
+});
+
+it('uses a lookup only once even if the cart request has already settled', () => {
+  const result = { input: '0123' };
+  const pending = { current: result };
+  expect(takeScanConfirmation(pending, result)).toBe(true);
+  expect(takeScanConfirmation(pending, result)).toBe(false);
+});
+
+it('allows a fresh scan of the same barcode without accepting an old press', () => {
+  const first = { input: '0123' };
+  const second = { input: '0123' };
+  const pending = { current: first };
+  expect(takeScanConfirmation(pending, first)).toBe(true);
+  pending.current = second;
+  expect(takeScanConfirmation(pending, first)).toBe(false);
+  expect(takeScanConfirmation(pending, second)).toBe(true);
+});
+
+it('ignores presses from a dismissed search', () => {
+  const pending = { current: null };
+  expect(takeScanConfirmation(pending, { input: '0123' })).toBe(false);
 });

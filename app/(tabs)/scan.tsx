@@ -6,7 +6,7 @@ import { ZapOff } from '@/components/icons/zap-off';
 import { Button } from '@/components/ui/Button';
 import { Text } from '@/components/ui/Text';
 import { useSettings } from '@/contexts/settings';
-import { getCameraControl } from '@/utils/catalog/scanner-control';
+import { getCameraControl, takeScanConfirmation } from '@/utils/catalog/scanner-control';
 import {
   CatalogLookupError,
   getInitialScanSelection,
@@ -33,12 +33,18 @@ export default function ScanScreen() {
   const [torch, setTorch] = useState(false);
   const [input, setInput] = useState('');
   const [cameraArmed, setCameraArmed] = useState(true);
-  const [result, setResult] = useState<ScanResult | null>(null);
+  const [result, setDisplayedResult] = useState<ScanResult | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const armedRef = useRef(true);
   const lookupInFlight = useRef(false);
   const addInFlight = useRef(false);
+  const pendingResult = useRef<ScanResult | null>(null);
+
+  function setResult(next: ScanResult | null) {
+    pendingResult.current = next;
+    setDisplayedResult(next);
+  }
 
   function armCamera(armed: boolean) {
     armedRef.current = armed;
@@ -77,7 +83,7 @@ export default function ScanScreen() {
   }
 
   async function addSelected() {
-    if (!focused || !result || addInFlight.current || lookupInFlight.current) {
+    if (!focused || !result || result !== pendingResult.current || addInFlight.current || lookupInFlight.current) {
       return;
     }
     if (salesChannelId !== result.salesChannelId) {
@@ -88,7 +94,7 @@ export default function ScanScreen() {
     }
 
     const match = result.matches.find(({ variant }) => variant.id === selectedId);
-    if (!match) {
+    if (!match || !takeScanConfirmation(pendingResult, result)) {
       return;
     }
 
