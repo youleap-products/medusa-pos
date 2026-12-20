@@ -162,6 +162,7 @@ export async function findCatalogVariants(
     (lookup.source === 'text' && !!variant.title && normalize(variant.title).includes(term));
 
   // The barcode response can be the only source of a matching sibling variant.
+  const barcodeTitles = new Map(codeProducts.map(({ id, title }) => [id, title]));
   for (const product of codeProducts) {
     for (const variant of product.variants ?? []) {
       if (matchesVariant(variant)) {
@@ -171,6 +172,10 @@ export async function findCatalogVariants(
   }
 
   for (const product of namedProducts) {
+    // Different sizes may have no shared variant ID to expose a renamed product.
+    if (barcodeTitles.has(product.id) && barcodeTitles.get(product.id) !== product.title) {
+      inconsistentVariant();
+    }
     const nameMatches = normalize(product.title).includes(term);
     for (const variant of product.variants ?? []) {
       // A previously matched variant may now have a different code in the text search response.

@@ -607,3 +607,19 @@ it('offers both sizes after a sibling confirms the same product in the register 
   expect(matches.map(getScanMatchLabel)).toEqual(['Ring · 10 · ABC', 'Ring · 12 · ABC-12']);
   expect(getInitialScanSelection(matches)).toBeNull();
 });
+
+it('rejects a renamed product when text and barcode searches return different sizes', async () => {
+  const scanned = variant('v1', 'p1', { barcode: 'ABC', options: size('10') });
+  const sibling = variant('v2', 'p1', { sku: 'ABC-12', options: size('12') });
+
+  await expect(
+    findCatalogVariants(
+      { ...exactLookup, source: 'text' },
+      async ({ q }) => ({
+        products: [q ? product('p1', [sibling], 'Bracelet') : product('p1', [scanned], 'Ring')],
+        count: 1,
+      }),
+      emptyVariants,
+    ),
+  ).rejects.toThrow('conflicting variant details');
+});
