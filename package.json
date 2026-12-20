@@ -16,6 +16,7 @@
   "jest": {
     "preset": "jest-expo",
     "testMatch": [
+      "**/utils/fulfillment/**/*.test.ts",
       "**/utils/payment/**/*.test.ts",
       "**/utils/shifts/**/*.test.ts"
     ],
