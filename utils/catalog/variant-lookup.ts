@@ -163,26 +163,18 @@ export async function findCatalogVariants(
 
   // The barcode response can be the only source of a matching sibling variant.
   const barcodeTitles = new Map(codeProducts.map(({ id, title }) => [id, title]));
-  for (const product of codeProducts) {
-    // A typed product name also matches sizes returned only by the barcode query.
-    const nameMatches = lookup.source === 'text' && normalize(product.title).includes(term);
-    for (const variant of product.variants ?? []) {
-      if (nameMatches || matchesVariant(variant)) {
-        addMatch(product, variant);
-      }
-    }
-  }
-
-  for (const product of namedProducts) {
+  const unmatched: { product: AdminProduct; variant: AdminProductVariant }[] = [];
+  for (const product of [...codeProducts, ...namedProducts]) {
     // Different sizes may have no shared variant ID to expose a renamed product.
     if (barcodeTitles.has(product.id) && barcodeTitles.get(product.id) !== product.title) {
       inconsistentVariant();
     }
-    const nameMatches = normalize(product.title).includes(term);
+    const nameMatches = lookup.source === 'text' && normalize(product.title).includes(term);
     for (const variant of product.variants ?? []) {
-      // A previously matched variant may now have a different code in the text search response.
-      if (matches.has(variant.id) || nameMatches || matchesVariant(variant)) {
+      if (nameMatches || matchesVariant(variant)) {
         addMatch(product, variant);
+      } else {
+        unmatched.push({ product, variant });
       }
     }
   }
@@ -225,6 +217,14 @@ export async function findCatalogVariants(
   for (const variant of candidates) {
     const product = variant.product_id ? scopedProductsById.get(variant.product_id) : undefined;
     if (product) {
+      addMatch(product, variant);
+    }
+  }
+
+  // A later query may supply a missing code or contradict an earlier one.
+  // Reconcile only confirmed matches, never unrelated siblings.
+  for (const { product, variant } of unmatched) {
+    if (matches.has(variant.id)) {
       addMatch(product, variant);
     }
   }

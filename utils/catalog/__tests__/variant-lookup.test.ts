@@ -648,3 +648,33 @@ it('does not expand a camera barcode to every size of a product named after the 
 
   expect(getInitialScanSelection(matches)).toBe('v1');
 });
+
+it('rejects a recovered barcode when the same variant has a different code in the product result', async () => {
+  const original = variant('v1', 'p1', { barcode: 'DEF' });
+  const recovered = variant('v1', 'p1', { barcode: 'ABC' });
+  await expect(lookupCopies(original, recovered)).rejects.toThrow('conflicting variant details');
+});
+
+it('keeps the size from a product result when scoped variant search supplies the barcode', async () => {
+  const sized = variant('v1', 'p1', { options: size('12') });
+  const recovered = variant('v1', 'p1', { barcode: 'ABC' });
+  const matches = await lookupCopies(sized, recovered);
+  expect(matches.map(getScanMatchLabel)).toEqual(['Ring · 12 · ABC']);
+  expect(getInitialScanSelection(matches)).toBe('v1');
+});
+
+it('rejects a SKU that starts matching only in the later variant search', async () => {
+  const original = variant('v1', 'p1', { sku: 'DEF' });
+  const changed = variant('v1', 'p1', { sku: 'ABC' });
+
+  await expect(
+    findCatalogVariants(
+      { ...exactLookup, source: 'text' },
+      async ({ id, q }) => {
+        if (q) return { products: [product('p1', [original])], count: 1 };
+        return id ? { products: [product('p1', [])], count: 1 } : emptyProducts();
+      },
+      async () => ({ variants: [changed], count: 1 }),
+    ),
+  ).rejects.toThrow('conflicting variant details');
+});
