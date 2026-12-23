@@ -6,7 +6,7 @@ type Store = {
   set(key: string, value: string): Promise<void>;
   delete(key: string): Promise<void>;
 };
-type Attempt = { id: string; amount: number; uid?: string; observedUid?: string };
+type Attempt = { id: string; amount: number; uid?: string; observedUid?: string; demoRef?: string };
 const busy = new Set<string>();
 
 // Device-local barrier. Never infer settlement from a status query alone.
@@ -59,9 +59,12 @@ export function attemptGuard(
       if (cards.length !== entries.length) return false;
       const amounts = new Map(cards.map((t) => [t.caspit_uid, t.amount] as const));
       if (amounts.size !== cards.length) return false;
-      return entries.every((entry) =>
-        typeof entry.uid === 'string' && !!entry.uid.trim() &&
-        amounts.get(entry.uid) === entry.amount && amounts.delete(entry.uid),
+      return entries.every(
+        (entry) =>
+          typeof entry.uid === 'string' &&
+          !!entry.uid.trim() &&
+          amounts.get(entry.uid) === entry.amount &&
+          amounts.delete(entry.uid),
       );
     });
   }
@@ -69,7 +72,9 @@ export function attemptGuard(
   return {
     matches,
     guardMarker<M extends { isPending(): Promise<boolean> }>(
-      draft: string, marker: M, tenders: readonly Tender[] = [],
+      draft: string,
+      marker: M,
+      tenders: readonly Tender[] = [],
     ) {
       return {
         ...marker,
@@ -77,7 +82,10 @@ export function attemptGuard(
       };
     },
     async tender(
-      draft: string, known: string[], amount: number, method: 'cash' | 'card',
+      draft: string,
+      known: string[],
+      amount: number,
+      method: 'cash' | 'card',
       isCurrent: () => boolean = () => true,
     ): Promise<PaymentResult> {
       return exclusive(draft, async (key, entries) => {
@@ -105,7 +113,7 @@ export function attemptGuard(
         // A repeated terminal reference cannot establish a second payment.
         // Keep the pending entry so reopening the cart cannot bypass review.
         const reference = typeof result?.uid === 'string' ? result.uid.trim() : '';
-        const repeated = result?.success === true && entries.some(e => e.uid?.trim() === reference);
+        const repeated = result?.success === true && entries.some((e) => e.uid?.trim() === reference);
         if (repeated || needsReview(result)) {
           // A timeout, missing UID or ambiguous response is never a decline.
           await probe(key, [...entries, pending], pending);
@@ -122,6 +130,59 @@ export function attemptGuard(
           entries.filter((e) => e.uid !== uid),
         ),
       );
+    },
+    // Only the loopback simulator calls these two methods. Keep server
+    // references alongside the corresponding local mock attempts, never
+    // include provider references in the recovery request.
+    async bindDemoParts(draft: string, tenders: readonly (Tender & { demoRef?: string })[]) {
+      await exclusive(draft, async (key, entries) => {
+        const cards = tenders.filter((t) => t.method === 'card');
+        if (cards.length !== entries.length || new Set(cards.map((c) => c.demoRef)).size !== cards.length)
+          throw Error('Demo tender journal changed');
+        const seen = new Set<string>();
+        for (const entry of entries) {
+          const card = cards.find((c) => c.caspit_uid === entry.uid && c.amount === entry.amount);
+          if (
+            !card?.demoRef ||
+            !entry.uid ||
+            !/^mock-uid-[0-9]{1,24}$/.test(entry.uid) ||
+            entry.observedUid ||
+            seen.has(card.demoRef) ||
+            (entry.demoRef && entry.demoRef !== card.demoRef)
+          )
+            throw Error('Verify demo attempts');
+          entry.demoRef = card.demoRef;
+          seen.add(card.demoRef);
+        }
+        if (entries.length) await save(key, entries);
+      });
+    },
+    async releaseDemoParts(
+      draft: string,
+      parts: readonly { method: 'card' | 'cash'; amount: number; ref: string }[],
+      current: () => Promise<boolean>,
+    ) {
+      await exclusive(draft, async (key, entries) => {
+        const cards = parts.filter((p) => p.method === 'card');
+        const expected = new Map(cards.map((c) => [c.ref, c.amount] as const));
+        if (
+          cards.length !== entries.length ||
+          expected.size !== entries.length ||
+          !entries.every(
+            (e) =>
+              e.uid &&
+              /^mock-uid-[0-9]{1,24}$/.test(e.uid) &&
+              !e.observedUid &&
+              e.demoRef &&
+              expected.get(e.demoRef) === e.amount &&
+              expected.delete(e.demoRef),
+          ) ||
+          !(await current()) ||
+          JSON.stringify(await read(key)) !== JSON.stringify(entries)
+        )
+          throw Error('Demo attempts require review');
+        if (entries.length) await store.delete(key);
+      });
     },
     async completed(draft: string) {
       return exclusive(draft, async (key) => store.delete(key));

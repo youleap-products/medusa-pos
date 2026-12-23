@@ -97,6 +97,39 @@ export function demoReview(store: Store, context: Context) {
       await store.delete(key);
       owned = null;
     },
+    // After the full order and capture have independently been verified,
+    // bind cleanup to the same final tender. Never remove a newer ticket.
+    async matchedTicket(parts: readonly { ref: string; method: 'card' | 'cash'; amount: number }[], request: Request) {
+      const raw = await store.get(key);
+      if (!raw) throw Error('Missing checkout ticket');
+      const t: Ticket = JSON.parse(raw);
+      const last = parts[parts.length - 1];
+      if (
+        !valid(t, context) ||
+        t.operation !== 'take' ||
+        !last ||
+        t.attempt !== last.ref ||
+        t.amount !== last.amount ||
+        t.method !== last.method
+      )
+        throw Error('Different checkout ticket');
+      const verified = await this.read(request);
+      if (
+        verified?.result !== attempts.approved ||
+        verified.order !== orders.completed ||
+        verified.posting !== postings.paid ||
+        (await store.get(key)) !== raw
+      )
+        throw Error('The final payment could not be verified');
+      return {
+        same: async () => (await store.get(key)) === raw,
+        clear: async () => {
+          if ((await store.get(key)) !== raw) throw Error('Ticket changed');
+          await store.delete(key);
+          if ((await store.get(key)) !== null) throw Error('Ticket cleanup failed');
+        },
+      };
+    },
     async read(request: Request): Promise<DemoStatus | null> {
       try {
         const ticket = await active();

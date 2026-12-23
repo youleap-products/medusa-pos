@@ -1,3 +1,4 @@
+import { DemoCapture } from '@/components/lab/DemoCapture';
 import { DemoReturn } from '@/components/lab/DemoReturn';
 import { DemoDelivery } from '@/components/lab/DemoDelivery';
 import { DRAFT_ORDER_DEFAULT_CUSTOMER_EMAIL } from '@/api/hooks/draft-orders';
@@ -445,7 +446,13 @@ const OrderInformation: React.FC<{
           </Text>
         </View>
       </View>
-      <FulfillmentSection order={order} />
+      {__DEV__ ? (
+        <DemoCapture order={order}>
+          <FulfillmentSection order={order} />
+        </DemoCapture>
+      ) : (
+        <FulfillmentSection order={order} />
+      )}
       {__DEV__ && <DemoDelivery key={order.id} order={order} />}
       {__DEV__ && <DemoReturn order={order} />}
       <VoidPaymentSection key={order.id} order={order} currency={currency} />

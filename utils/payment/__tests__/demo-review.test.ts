@@ -173,3 +173,52 @@ describe('isolated checkout review', () => {
     expect(store.set).not.toHaveBeenCalled();
   });
 });
+
+describe('final attempt for the original completed order', () => {
+  const last = { method: 'card' as const, ref: attempt, amount: 45000 };
+  const verified = { ...response, ledger: 'paid', status: 'completed' };
+  test.each([
+    { ledger: 'unposted' },
+    { status: 'pending' },
+    { state: 'unknown' },
+    { state: 'declined' },
+    { attempt: lookup },
+    { amount: 1 },
+    { clerk: 'other' },
+    { location: 'site' },
+    { method: 'cash' },
+    { operation: 'remove' },
+  ])('mismatch %p', async (patch) => {
+    const f = fixture();
+    await f.remember();
+    await expect(f.journal.matchedTicket([last], async () => ({ ...verified, ...patch }))).rejects.toThrow();
+    expect(f.store.delete).not.toHaveBeenCalled();
+  });
+  test('changed before clear', async () => {
+    const f = fixture();
+    await f.remember();
+    const ticket = await f.journal.matchedTicket([last], async () => verified);
+    expect(await ticket.same()).toBe(true);
+    await f.store.set('key', 'new');
+    expect(await ticket.same()).toBe(false);
+    await expect(ticket.clear()).rejects.toThrow();
+    expect(f.raw()).toBe('new');
+  });
+  test('a different tender and cashier cannot use the ticket', async () => {
+    const f = fixture();
+    await f.remember();
+    const read = jest.fn(async () => verified);
+    await expect(f.journal.matchedTicket([{ ...last, ref: lookup }], read)).rejects.toThrow();
+    await expect(demoReview(f.store, { ...context, clerk: 'new' }).matchedTicket([last], read)).rejects.toThrow();
+    expect(read).not.toHaveBeenCalled();
+    expect(f.store.delete).not.toHaveBeenCalled();
+  });
+  test('clear only the verified ticket', async () => {
+    const f = fixture();
+    await f.remember();
+    const ticket = await f.journal.matchedTicket([last], async () => verified);
+    expect(f.store.delete).not.toHaveBeenCalled();
+    await ticket.clear();
+    expect(f.raw()).toBeNull();
+  });
+});
