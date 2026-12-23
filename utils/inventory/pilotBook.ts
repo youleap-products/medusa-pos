@@ -13,6 +13,7 @@ export type PilotReceipt = PilotSale & {
   delivered: boolean;
   signed: boolean;
   returnedAgorot: number;
+  collectedAgorot: number;
 };
 type ItemReturn = { id: string; orderId: string; itemId: string; quantity: number; damaged: boolean };
 const copy = (sale: PilotReceipt): PilotReceipt => ({ ...sale, lines: sale.lines.map(line => ({ ...line })) });
@@ -27,6 +28,14 @@ export function createPilotBook(products: readonly Product[], customers: readonl
   const keys = new Map<string, string>();
   const adjustments = new Map<string, { key: string; amount: number }>();
   const returned = new Map<string, number>();
+  type Collection = {
+    id: string;
+    customerId: string;
+    amount: number;
+    method: 'cash' | 'card';
+    allocations: { documentId: string; amount: number }[];
+  };
+  const collections = new Map<string, Collection>();
   const damaged = new Map<string, number>();
   const available = (id: string) => catalog.get(id)?.stock ?? 0;
 
@@ -56,7 +65,7 @@ export function createPilotBook(products: readonly Product[], customers: readonl
     if (total !== totalAgorot) throw Error('סכום הסל השתנה');
     for (const line of lines) catalog.get(line.id)!.stock -= line.quantity;
     keys.set(id, key);
-    orders.set(id, copy({ ...sale, documentId: '', delivered: false, signed: false, returnedAgorot: 0 }));
+    orders.set(id, copy({ ...sale, documentId: '', delivered: false, signed: false, returnedAgorot: 0, collectedAgorot: 0 }));
   }
 
   function get(id: string) {
@@ -106,6 +115,8 @@ export function createPilotBook(products: readonly Product[], customers: readonl
     if (!id.trim() || !line || !order.delivered || !Number.isSafeInteger(quantity) ||
         quantity <= 0 || quantity + count > line.quantity) throw Error('כמות או עסקת מקור לא תקינה להחזרה');
     const amount = quantity * line.unitAgorot;
+    if (order.credit && order.returnedAgorot + order.collectedAgorot + amount > order.totalAgorot)
+      throw Error('סכום ההחזרה גבוה מיתרת החוב. נדרש בירור התקבול המקורי');
     returned.set(counter, count + quantity);
     adjustments.set(id, { key, amount });
     order.returnedAgorot += amount;
@@ -114,13 +125,51 @@ export function createPilotBook(products: readonly Product[], customers: readonl
     return amount;
   }
 
-  function balance(customerId: string) {
-    let amount = 0;
-    for (const o of orders.values())
-      if (o.documentId && o.customerId === customerId && o.credit) amount += o.totalAgorot - o.returnedAgorot;
-    return amount;
+  function outstanding(customerId: string) {
+    return Array.from(orders.values()).filter(o =>
+      o.customerId === customerId && o.credit && o.delivered &&
+      o.totalAgorot > o.returnedAgorot + o.collectedAgorot
+    ).map(o => ({ documentId: o.documentId, amount: o.totalAgorot - o.returnedAgorot - o.collectedAgorot }));
   }
-  return { nextSession: () => ++session, reserve, release, issue, deliver, returnItem, balance, available,
+
+  function balance(customerId: string) {
+    return outstanding(customerId).reduce((total, row) => total + row.amount, 0);
+  }
+
+  // The operator sees the same oldest-first allocation basis before committing.
+  // The callback records a receipt in the shift, never an additional merchandise sale.
+  function collect(id: string, customerId: string, method: 'cash' | 'card', amount: number,
+    basis: string, post: (receiptId: string) => void) {
+    const receiptId = 'DEMO-PAY-' + id;
+    const existing = collections.get(receiptId);
+    const receiptCopy = (r: Collection) => ({ ...r, allocations: r.allocations.map(a => ({ ...a })) });
+    if (existing) {
+      if (existing.customerId !== customerId || amount !== existing.amount || method !== existing.method)
+        throw Error('אסמכתת גבייה קיימת עם נתונים שונים');
+      return receiptCopy(existing);
+    }
+    if (!id.trim() || !Number.isSafeInteger(amount) || amount <= 0 ||
+        !accounts.get(customerId) || !['cash', 'card'].includes(method)) throw Error('תקבול לא תקין');
+    const rows = outstanding(customerId);
+    if (JSON.stringify(rows) !== basis) throw Error('היתרה השתנתה. יש לבדוק את השיוך מחדש');
+    const targets = new Map(Array.from(orders.values(), order => [order.documentId, order] as const));
+    let left = amount;
+    const allocations = [];
+    for (const row of rows) {
+      if (!left) break;
+      const applied = Math.min(left, row.amount);
+      allocations.push({ documentId: row.documentId, amount: applied });
+      left -= applied;
+    }
+    if (left) throw Error('אין לגבות מעבר ליתרת החוב');
+    post(receiptId);
+    for (const allocation of allocations) targets.get(allocation.documentId)!.collectedAgorot += allocation.amount;
+    const receipt = { id: receiptId, customerId, amount, method, allocations };
+    collections.set(receiptId, receipt);
+    return receiptCopy(receipt);
+  }
+
+  return { collect, outstanding, nextSession: () => ++session, reserve, release, issue, deliver, returnItem, balance, available,
     read: (id: string) => copy(get(id)), damaged: (id: string) => damaged.get(id) ?? 0 };
 }
 export type PilotBook = ReturnType<typeof createPilotBook>;

@@ -23,6 +23,8 @@ function parse(input: string) {
 export function PilotOperations(props: Props) {
   const { book, customerName, customerId, onLockChange, onStockChange, onComplete } = props;
   const [day] = useState(() => createPilotDay(book));
+  const [collection, setCollection] = useState<ReturnType<typeof day.collect>>();
+  const due = book.outstanding(customerId);
   const [starting, setStarting] = useState('0');
   const [amount, setAmount] = useState('');
   const [count, setCount] = useState('');
@@ -36,7 +38,16 @@ export function PilotOperations(props: Props) {
   const attempt = payment?.blockedBy;
   const canCharge = pilotCustomers.some(c => c.id === customerId && c.credit);
   const empty = props.lines.length === 0;
-  const tab = !empty ? 'sale' : mode;
+  const tab = !empty || customerId !== 'guest' ? 'sale' : mode;
+
+  React.useEffect(() => {
+    setCount('');
+    setAmount('');
+    setCollection(undefined);
+    setFeedback('');
+    setReason('');
+    setMode('sale');
+  }, [customerId, props.cartKey]);
 
   function run(action: () => void, success = '') {
     // Ignore late presses from the same render, before the new totals are on screen.
@@ -81,6 +92,11 @@ export function PilotOperations(props: Props) {
     setReason('');
     onComplete();
   }
+  function collect(method: 'cash' | 'card') {
+    const received = day.collect(customerId, method, parse(count), JSON.stringify(due));
+    setCollection(received);
+    setCount('');
+  }
   const manager = () => field('סיבה לאישור מנהל בהדמיה', reason, setReason, true);
   return (
     <View style={s.card}>
@@ -120,11 +136,30 @@ export function PilotOperations(props: Props) {
         <>
           <View style={s.row}>
             {button('דוח ביניים X', () => { day.x(); setMode('sale'); setReason(''); }, true)}
-            {button(tab === 'shift' ? 'חזרה' : 'תנועות וסגירה', () => { setMode(tab === 'shift' ? 'sale' : 'shift'); setReason(''); setCount(''); }, true)}
+            {customerId === 'guest' && button(tab === 'shift' ? 'חזרה' : 'תנועות וסגירה', () => { setMode(tab === 'shift' ? 'sale' : 'shift'); setReason(''); setCount(''); }, true)}
             {last && customerId === 'guest' && button(tab === 'return' ? 'סגירת מסמך' : 'עסקה אחרונה', () => {
               setMode(tab === 'return' ? 'sale' : 'return'); setReason('');
             }, true)}
           </View>
+          {canCharge && due.length > 0 && (
+            <>
+              <Text style={s.title}>גבייה על חשבוניות פתוחות</Text>
+              <Text style={s.note}>הסכום ישויך מהחשבונית הוותיקה לחדשה בהדמיה</Text>
+              {due.map(d => <Text key={d.documentId} style={s.note}>{d.documentId} · {price(d.amount)}</Text>)}
+              {field('סכום לגבייה (₪)', count, setCount)}
+              <View style={s.row}>
+                {button('גבייה במזומן', () => collect('cash'))}
+                {button('גבייה באשראי', () => collect('card'))}
+              </View>
+            </>
+          )}
+          {collection?.customerId === customerId && (
+            <View style={s.report}>
+              <Text style={s.title}>קבלת הדמיה · {price(collection.amount)}</Text>
+              <Text style={s.note}>{collection.id}</Text>
+              {collection.allocations.map(a => <Text key={a.documentId} style={s.note}>{a.documentId} · {price(a.amount)}</Text>)}
+            </View>
+          )}
           {tab === 'shift' && (
             <>
               {field('סכום תנועה או ספירה בסגירה (₪)', count, setCount)}
@@ -164,6 +199,7 @@ export function PilotOperations(props: Props) {
           <Text style={s.title}>דוח {report.kind} • {report.transactionCount} עסקאות</Text>
           <Text style={s.note}>מזומן {price(report.cashSales)} · אשראי {price(report.cardSales)}</Text>
           <Text style={s.note}>הקפה {price(report.creditSales)} · החזרים {price(report.cashRefunds + report.cardRefunds)}</Text>
+          <Text style={s.note}>גביית חוב במזומן {price(report.cashCollections)} · באשראי {price(report.cardCollections)}</Text>
           <Text style={s.note}>מכירות נטו {price(report.netSales)} · פתיחות מגירה במכירה {drawerCount}</Text>
           <Text style={s.note}>יתרה צפויה {price(report.expectedCash)}</Text>
           {report.variance !== undefined && <Text style={s.note}>הפרש {price(report.variance)} {report.reason}</Text>}

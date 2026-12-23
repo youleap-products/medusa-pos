@@ -11,7 +11,7 @@ type Options = ShiftScope & {
 type Refund = { kind: 'refund'; id: string; saleId: string; cash: number; card: number };
 type Movement = { kind: 'in' | 'out'; id: string; amount: number };
 type Operation = Refund | Movement;
-type Action = Operation | { kind: 'sale'; id: string; cash: number; card: number; credit: number };
+type Action = Operation | { kind: 'collection'; id: string; cash: number; card: number } | { kind: 'sale'; id: string; cash: number; card: number; credit: number };
 type Approval = Readonly<{ approverId: string; reason: string }>;
 type AuditEntry = Readonly<ShiftScope & {
   shiftId: string;
@@ -29,7 +29,7 @@ type AuditEntry = Readonly<ShiftScope & {
 }>;
 
 const zero = {
-  opening: 0, cashSales: 0, cardSales: 0, creditSales: 0, cashRefunds: 0, cardRefunds: 0,
+  cashCollections: 0, cardCollections: 0, opening: 0, cashSales: 0, cardSales: 0, creditSales: 0, cashRefunds: 0, cardRefunds: 0,
   cashIn: 0, cashOut: 0, expectedCash: 0, netSales: 0, transactionCount: 0,
 };
 
@@ -141,6 +141,26 @@ export function createPilotShift(options: Options) {
     audit({ kind: 'sale', id, amount: sum, cash, card });
   }
 
+  function collection(id: string, method: 'cash' | 'card', value: number) {
+    requireOpen();
+    validId(id);
+    if (!money(value) || !['cash', 'card'].includes(method)) throw Error('פרטי תקבול לא תקינים');
+    const cash = method === 'cash' ? value : 0;
+    const card = value - cash;
+    const previous = applied.get(id);
+    if (previous) {
+      if (previous.kind === 'collection' && previous.cash === cash && previous.card === card) return;
+      throw Error('אסמכתת התקבול כבר בשימוש');
+    }
+    totals = { ...totals,
+      cashCollections: money(totals.cashCollections + cash),
+      cardCollections: money(totals.cardCollections + card),
+      expectedCash: money(totals.expectedCash + cash),
+    };
+    applied.set(id, { kind: 'collection', id, cash, card });
+    audit({ kind: 'collection', id, amount: value, cash, card });
+  }
+
   function approve(approverId: string, request: Operation, reason: string): Approval {
     requireOpen();
     validId(request.id);
@@ -227,7 +247,7 @@ export function createPilotShift(options: Options) {
   }
 
   return {
-    open, isOpen, approve, refund, move, close,
+    open, isOpen, approve, refund, move, close, collection,
     x: () => report('X'),
     sale: (id: string, cash: number, card: number) => recordSale(id, cash, card, 0),
     creditSale: (id: string, credit: number) => recordSale(id, 0, 0, credit),

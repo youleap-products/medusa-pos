@@ -38,7 +38,7 @@ function Receipt({ receipt }: { receipt: PilotReceipt }) {
       <Text style={[s.title, s.line]}>סכום המסמך {money(receipt.totalAgorot)}</Text>
       {receipt.returnedAgorot > 0 && <Text style={s.text}>החזרות לאחר ההפקה {money(receipt.returnedAgorot)}</Text>}
       {receipt.credit && (
-        <Text style={s.text}>יתרה למסמך {money(receipt.totalAgorot - receipt.returnedAgorot)}</Text>
+        <Text style={s.text}>יתרה למסמך {money(receipt.totalAgorot - receipt.returnedAgorot - receipt.collectedAgorot)}</Text>
       )}
       <Text style={s.text}>{signature}</Text>
       {mode === 'failed' && (

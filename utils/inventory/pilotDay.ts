@@ -123,6 +123,13 @@ export function createPilotDay(book: PilotBook) {
       report = undefined;
     },
     pay, resolve, cancel, handover, returnOne,
+    collect(customerId: string, method: 'cash' | 'card', amount: number, basis: string) {
+      idle();
+      const receipt = book.collect(next(), customerId, method, amount, basis,
+        id => shift.collection(id, method, amount));
+      report = undefined;
+      return receipt;
+    },
     credit(cart: PilotCart) { start(cart, true); finishPayment(); },
     x() { idle(); report = shift.x(); return report; },
     close(amount: number, reason: string) { idle(); report = shift.close(amount, reason); return report; },
