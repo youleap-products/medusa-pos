@@ -16,13 +16,17 @@ const validDraft = d => exact(d, ['draftId','currency','totalAgorot','customerId
     positive(l.quantity) && Number.isSafeInteger(l.unitAgorot) && l.unitAgorot >= 0) &&
   new Set(d.lines.map(l => l.id)).size === d.lines.length;
 
-export function createGateway({filename, branchId, registers, reader}) {
-  if (!id(branchId) || !filename || filename === ':memory:' || typeof reader?.verifyDraft !== 'function' ||
+export function createGateway({filename, branchId, registers, reader, invoke}) {
+  const remote = invoke !== undefined;
+  const validBackend = remote
+    ? typeof invoke === 'function' && !filename && !reader
+    : filename && filename !== ':memory:' && typeof reader?.verifyDraft === 'function';
+  if (!id(branchId) || !validBackend ||
     !Array.isArray(registers) || !registers.length ||
     registers.some(r => !id(r?.id) || typeof r.token !== 'string' || !/^[A-Za-z0-9_.-]{32,256}$/.test(r.token)) ||
     ['id','token'].some(key => new Set(registers.map(r => r[key])).size !== registers.length))
     throw Error('INVALID_STAGING_CONFIG');
-  const ledger = openPilotLedger(filename);
+  const ledger = remote ? null : openPilotLedger(filename);
   const auth = registers.map(r => ({ id:r.id, value:Buffer.from('Bearer ' + r.token) }));
   const server = createServer({requestTimeout:15000,headersTimeout:8000}, async (req,res) => {
     const send = (status, data) => {
@@ -53,6 +57,15 @@ export function createGateway({filename, branchId, registers, reader}) {
       if (!validDraft(draft) || (claim && (!exact(input,['draft','attemptId','method','amountAgorot']) ||
         !id(input.attemptId) || !['cash','card'].includes(input.method) || !positive(input.amountAgorot) ||
         input.amountAgorot > draft.totalAgorot))) return fail(400,'INVALID_REQUEST');
+      if (remote) {
+        // Only signed verification crosses this relay. No payment, claim or admin passthrough.
+        if (req.url !== '/v1/verify') return fail(404,'NOT_FOUND');
+        const result = await invoke({action:'verify',draft});
+        if (!result?.verified || result.verified !== true || result.draftId !== draft.draftId ||
+            result.totalAgorot !== draft.totalAgorot || result.branchId !== branchId)
+          return fail(409,'DRAFT_NOT_VERIFIED');
+        return send(200,{verified:true,branchId,draftId:draft.draftId,totalAgorot:draft.totalAgorot});
+      }
       let source;
       try {
         source = await reader.verifyDraft({...draft,branchId});
@@ -85,6 +98,6 @@ export function createGateway({filename, branchId, registers, reader}) {
       return fail(503,'STAGING_UNAVAILABLE');
     }
   });
-  server.once('close', () => ledger.close());
+  server.once('close', () => ledger?.close());
   return server;
 }
