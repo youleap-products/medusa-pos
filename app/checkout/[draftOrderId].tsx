@@ -1,3 +1,6 @@
+import { DemoPrinter } from '@/components/lab/DemoPrinter';
+import { reservedTerminal, simulator } from '@/utils/payment/providers/register/register-link';
+import { attemptGuard } from '@/utils/payment/attempts';
 import { DemoReviewPanel } from '@/components/DemoReviewPanel';
 import { demoReview, type DemoReview } from '@/utils/payment/demo-review';
 import { kv } from '@/utils/storage/kv';
@@ -395,6 +398,8 @@ function LiveCheckout() {
   const sdk = useMedusaSdk();
   const { medusaUrl, user } = useAuthenticated();
   const localLab = allowDemoDelivery(simulatedTerminal, process.env.EXPO_PUBLIC_POS_PICKUP_LAB, medusaUrl);
+  const linkRequested = process.env.EXPO_PUBLIC_POS_REGISTER_LINK === '1';
+  const linkedLab = localLab && linkRequested;
   const site = settings.data?.stock_location?.id;
   const reviewStore = React.useMemo(
     () =>
@@ -419,6 +424,8 @@ function LiveCheckout() {
   const draftOrder = useDraftOrderOrOrder(draftOrderId);
   const currentDraftOrder = useCurrentDraftOrder();
   const completeOrder = useCompleteDraftOrder(draftOrderId);
+  // The submit lock must be fresh for each draft, including a route replacement.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   const checkoutSubmitter = React.useMemo(() => createCheckoutSubmitter(), [draftOrderId]);
   const completingDraft = useIsCompletingDraftOrder(draftOrderId);
   const pendingCompletion = usePendingOrderCompletion(draftOrderId);
@@ -558,14 +565,24 @@ function LiveCheckout() {
         setGate({ store: reviewStore, blocked: true });
         throw new OrderReconciliationRequired();
       }
+      const linked = linkedLab && tender.method === 'card';
+      const customer = cart?.customer_id;
+      if (linked && (!site || !customer)) throw new OrderReconciliationRequired();
+      let shift = '';
       const reserved = await requestDemoClaim(
         async (body) => {
           const reserving = body.phase === 'reserve';
-          const response = await sdk.client.fetch<{ recoverable?: boolean }>(
+          const response = await sdk.client.fetch<{ recoverable?: boolean; terminal?: string; clerk?: string; customer?: string; shift?: string }>(
             '/admin/orders/' + draftOrderId + '/pos-demo-claim',
-            { method: 'POST', body: reserving ? { ...body, lookup } : body },
+            { method: 'POST', body: reserving ? { ...body, lookup, ...(linked ? { terminal: simulator } : {}) } : body },
           );
           if (reserving && response?.recoverable !== true) throw new OrderReconciliationRequired();
+          if (reserving && linked) {
+            if (response.terminal !== simulator || response.clerk !== user.id || response.customer !== customer || !response.shift) {
+              throw new OrderReconciliationRequired();
+            }
+            shift = response.shift;
+          }
           return response;
         },
         { draft: draftOrderId, session: demoSession, location: site },
@@ -578,7 +595,18 @@ function LiveCheckout() {
         setClaimBlocked(true);
         throw new OrderReconciliationRequired();
       }
+      const url = '/admin/orders/' + draftOrderId + '/pos-demo-terminal';
+      const headers = { 'X-Pos-Demo-Session': demoSession, 'X-Pos-Terminal-Attempt': attempt };
+      const terminal = linked ? reservedTerminal({
+        terminal: simulator, draft: draftOrderId, shift, attempt, operation, clerk: user.id,
+        location: site!, customer: customer!, amount: tender.amount, currency: 'ils',
+        ref: operation === 'take' ? attempt : tender.demoRef!, original: tender.caspit_uid ?? null,
+      }, {
+        send: (command) => sdk.client.fetch(url, { method: 'POST', headers, body: { ...command } }),
+        read: () => sdk.client.fetch(url, { method: 'GET', headers, cache: 'no-store' }),
+      }) : undefined;
       return {
+        terminal,
         ref: reserved.ref,
         confirm: async (result: Parameters<typeof reserved.report>[0]) => {
           if (!(await reserved.report(result))) {
@@ -591,7 +619,7 @@ function LiveCheckout() {
         },
       };
     },
-    [demoSession, draftOrderId, sdk, site, reviewStore, tenders],
+    [demoSession, draftOrderId, sdk, site, reviewStore, tenders, user.id, linkedLab, cart?.customer_id],
   );
 
   const handleAddTender = React.useCallback(async () => {
@@ -649,7 +677,10 @@ function LiveCheckout() {
                 if (reservation) throw new OrderReconciliationRequired();
                 return null;
               }
-              const answer = await cardJournal.tender(
+              const journal = reservation?.terminal
+                ? attemptGuard(kv, reservation.terminal, () => reservation.ref.replace(/-/g, '').slice(-19))
+                : cardJournal;
+              const answer = await journal.tender(
                 draftOrderId,
                 tenders.flatMap((t) => (t.caspit_uid ? [t.caspit_uid] : [])),
                 amount,
@@ -694,7 +725,7 @@ function LiveCheckout() {
       setAddState(state => state === 'verifying' ? 'idle' : state);
       charging.current = false;
     }
-  }, [claim, demoSession, draftOrderId, cart, pricesReady, draftOrder.refetch, currentDraftOrder.refetch, sdk, orderTotalAgorot, draftCurrencyCode, addTenderCurrencyError, requestedAmount, remaining, selectedMethod, addTender, completingDraft, checkoutSubmitter, tenders, refreshPendingCompletion]);
+  }, [claim, demoSession, draftOrderId, cart, pricesReady, draftOrder, currentDraftOrder, sdk, orderTotalAgorot, draftCurrencyCode, addTenderCurrencyError, requestedAmount, remaining, selectedMethod, addTender, completingDraft, checkoutSubmitter, tenders, refreshPendingCompletion]);
 
   const handleRemoveTender = React.useCallback(
     async (tender: Tender) => {
@@ -721,7 +752,9 @@ function LiveCheckout() {
             async () => {
               if (checkoutFocus.current !== focus) throw new OrderReconciliationRequired();
                 await confirmRemoval(tender.caspit_uid, async (originalUid) => {
-                  const answer = await paymentService.void({
+                  const answer = reservation?.terminal
+                    ? await reservation.terminal.cancel(originalUid, tender.amount)
+                    : await paymentService.void({
                   originalUid,
                   xfield: shortenXfield(`${draftOrderId}-v-${tender.id}`),
                   amount: tender.amount,
@@ -782,10 +815,13 @@ function LiveCheckout() {
     }
 
     setReceiptPrintState('printing');
-    await finishCheckoutReceiptPrint(() => hardwareService.printReceipt(buildReceiptData(tenders))).then(
+    await finishCheckoutReceiptPrint(() =>
+      linkedLab ? Promise.reject(new Error('Simulated printer offline')) : hardwareService.printReceipt(buildReceiptData(tenders)),
+    ).then(
       setReceiptPrintState,
     );
   }, [
+    linkedLab,
     reviewStore,
     demoSession,
     pricesReady,
@@ -807,7 +843,7 @@ function LiveCheckout() {
   const isDraftOrder = draftOrder.data?.status === 'draft';
   const checkingReview =
     localLab && ((!reviewStore && settings.isLoading) || (reviewStore && gate?.store !== reviewStore));
-  const reviewBlocked = localLab && (!reviewStore || gate?.blocked);
+  const reviewBlocked = (linkRequested && !linkedLab) || (localLab && (!reviewStore || gate?.blocked));
   const recovery =
     draftOrderId && (checkingReview || completingDraft || pendingCompletion.isPending || pendingCompletion.isFetching)
       ? 'checking'
@@ -975,6 +1011,7 @@ function LiveCheckout() {
               {/* Customer */}
               <View pointerEvents={pricesReady ? 'auto' : 'none'}>
                 <CustomerBadge customer={draftOrder.data.customer ?? undefined} />
+                {linkedLab && <Text className="text-xs">External terminal · simulation</Text>}
               </View>
 
               {/* Shipping method — optional. POS sales are usually pickup, so
@@ -1246,7 +1283,11 @@ function LiveCheckout() {
         {receiptPrintState === 'printing' ? (
           <Text className="mb-4" accessibilityLiveRegion="polite">Waiting for the receipt printer…</Text>
         ) : null}
-        {receiptPrintState === 'failed' ? (
+        {receiptPrintState === 'failed' && linkedLab ? (
+          <DemoPrinter key={draftOrderId} source={{
+            sale: draftOrderId, clerk: user.id, location: site ?? '', customer: draftOrder.data.customer_id ?? '', amount: orderTotalAgorot,
+          }} />
+        ) : receiptPrintState === 'failed' ? (
           <InfoBanner colorScheme="error" className="mb-4">
             Receipt printing could not be confirmed. Check the printer and use Orders to find the completed sale. Do not take payment again.
           </InfoBanner>
