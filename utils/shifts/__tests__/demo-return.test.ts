@@ -184,3 +184,140 @@ test('parallel confirmations from one runtime send once', async () => {
   expect((await running).verified).toBe(true);
   expect(f.io.send).toHaveBeenCalledTimes(1);
 });
+
+describe('pre-dispatch recovery', () => {
+  const waiting: ReturnRecord = { ...fresh, state: 'waiting_request', request: first.id };
+  const receiving: ReturnRecord = { ...opened, state: 'waiting_receive', receipt: second.id };
+  function recovery(book: ReturnRecord, tx = first, marker: string | null = JSON.stringify(tx)) {
+    const f = fixture(book, marker);
+    const proof = {
+      sale: context.sale,
+      id: tx.id,
+      shift: fresh.shift,
+      state: 'absent',
+      command: null as typeof tx | null,
+    };
+    const io = {
+      ...f.io,
+      attempt: jest.fn(async (_id: string): Promise<unknown> => ({ ...proof })),
+      stop: jest.fn(async (_body: typeof tx) => {
+        proof.state = 'stopped';
+        proof.command = tx;
+        f.set(tx.action === 'request' ? fresh : opened);
+      }),
+    };
+    return { ...f, io, proof };
+  }
+  test.each([waiting, receiving])('a held ticket can never issue another movement %#', (book) => {
+    expect(planReturn(book, () => key(8))).toBeNull();
+  });
+  test.each([
+    [fresh, first],
+    [opened, second],
+  ] as const)('unknown request must be explicitly stopped and proven %#', async (book, tx) => {
+    const f = recovery(book, tx);
+    expect((await syncReturn(context, f.io)).canStop).toEqual(tx);
+    expect(f.marker()).toBeTruthy();
+    expect(f.io.stop).not.toHaveBeenCalled();
+    await expect(syncReturn(context, f.io, tx)).rejects.toThrow();
+    expect((await syncReturn(context, f.io, { stop: tx })).stopped).toBe(true);
+    expect(f.io.stop).toHaveBeenCalledWith(tx);
+    expect(f.marker()).toBeNull();
+    expect(f.io.send).not.toHaveBeenCalled();
+  });
+  test.each([
+    [waiting, first],
+    [receiving, second],
+  ] as const)('another register sees the waiting id and can retire it once %#', async (book, tx) => {
+    const f = recovery(book, tx, null);
+    Object.assign(f.proof, { state: 'waiting', command: tx });
+    expect((await syncReturn(context, f.io)).canStop).toEqual(tx);
+    await expect(syncReturn(context, f.io, { stop: { ...tx, id: key(9) } })).rejects.toThrow();
+    expect(f.io.stop).not.toHaveBeenCalled();
+    expect((await syncReturn(context, f.io, { stop: tx })).stopped).toBe(true);
+    await expect(syncReturn(context, f.io, { stop: tx })).rejects.toThrow();
+    expect(f.io.stop).toHaveBeenCalledTimes(1);
+    expect(f.io.send).not.toHaveBeenCalled();
+  });
+  test.each([
+    { state: 'issued', command: first },
+    { state: 'unknown' },
+    { state: 'stopped' },
+    { state: 'waiting', command: first },
+    { state: 'stopped', command: { ...first, id: key(9) } },
+    { state: 'stopped', command: { ...first, customer: 'other' } },
+    { state: 'stopped', command: { ...first, amount: 42 } },
+    { state: 'stopped', command: { ...first, request: key(8) } },
+    { state: 'stopped', command: { ...first, shift: key(6) } },
+    { state: 'stopped', command: { ...first, lines: [row, row] } },
+    { state: 'stopped', command: { ...first, action: 'receive' } },
+    { state: 'stopped', command: { ...first, confirm: false } },
+    { id: key(9) },
+    { shift: key(2) },
+    { sale: 'other' },
+    { stopped: true },
+    { command: first },
+    { command: undefined },
+  ])('retain marker on invalid proof %#', async (patch) => {
+    const f = recovery(fresh);
+    Object.assign(f.proof, patch);
+    await expect(syncReturn(context, f.io)).rejects.toThrow();
+    await expect(syncReturn(context, f.io, { stop: first })).rejects.toThrow();
+    expect(f.io.stop).not.toHaveBeenCalled();
+    expect(f.marker()).toBeTruthy();
+  });
+  test('a lost acknowledgment and offline status never trigger automatic resubmission', async () => {
+    const f = recovery(fresh);
+    f.io.stop.mockImplementationOnce(async () => {
+      Object.assign(f.proof, { state: 'stopped', command: first });
+      f.io.attempt.mockRejectedValueOnce(Error('offline'));
+      throw Error('lost');
+    });
+    await expect(syncReturn(context, f.io, { stop: first })).rejects.toThrow();
+    expect(f.marker()).toBeTruthy();
+    expect((await syncReturn(context, f.io)).stopped).toBe(true);
+    expect(f.io.stop).toHaveBeenCalledTimes(1);
+    expect(f.io.send).not.toHaveBeenCalled();
+    expect(f.marker()).toBeNull();
+  });
+  test('a committed operation wins a race with stopping it', async () => {
+    const f = recovery(fresh);
+    f.io.stop.mockImplementationOnce(async () => {
+      f.set(opened);
+      throw Error('conflict');
+    });
+    const result = await syncReturn(context, f.io, { stop: first });
+    expect(result.verified).toBe(true);
+    expect(result.stopped).toBeUndefined();
+    expect(f.marker()).toBeNull();
+    expect(f.io.send).not.toHaveBeenCalled();
+  });
+  test('the returned boolean is not proof if no refusal is recorded', async () => {
+    const f = recovery(fresh);
+    f.io.stop.mockResolvedValueOnce(undefined);
+    const result = await syncReturn(context, f.io, { stop: first });
+    expect(result.stopped).toBeUndefined();
+    expect(result.canStop).toEqual(first);
+    expect(f.marker()).toBeTruthy();
+  });
+  test('changed local marker blocks stop dispatch', async () => {
+    const f = recovery(fresh);
+    f.io.store.get.mockResolvedValueOnce(JSON.stringify(first)).mockResolvedValueOnce(null);
+    await expect(syncReturn(context, f.io, { stop: first })).rejects.toThrow();
+    expect(f.io.stop).not.toHaveBeenCalled();
+  });
+  test('prior receipt marker cannot be used for another return', async () => {
+    const f = recovery({ ...opened, returned: 'wrong' }, second);
+    await expect(syncReturn(context, f.io, { stop: second })).rejects.toThrow();
+    expect(f.io.stop).not.toHaveBeenCalled();
+  });
+  test.each([
+    { ...waiting, closed: true },
+    { ...receiving, closed: true },
+    { ...waiting, request: null },
+    { ...waiting, receipt: key(6) },
+    { ...waiting, returned: 't' },
+    { ...receiving, receipt: null },
+    { ...receiving, returned: null },
+  ])('malformed queued entry %#', (bad) => expect(() => readReturn(bad, context)).toThrow());
+});

@@ -7,6 +7,7 @@ import { allowDemoShifts, ils } from '@/utils/shifts/demo-shift';
 import {
   type ReturnIdentity,
   type ReturnRecord,
+  type ReturnPlan,
   type ReturnCommand,
   planReturn,
   returnPath,
@@ -70,18 +71,22 @@ function ReturnPanel({ scope, site, order }: { scope: ReturnIdentity; site: stri
   const [book, setBook] = React.useState<ReturnRecord>();
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState(false);
-  const [preview, setPreview] = React.useState<ReturnCommand>();
+  const [preview, setPreview] = React.useState<ReturnPlan>();
+  const [canStop, setCanStop] = React.useState<ReturnCommand>();
+  const [stopped, setStopped] = React.useState(false);
   const generation = React.useRef(0);
   const working = React.useRef(false);
-  const reviewed = React.useRef<ReturnCommand | null>(null);
+  const reviewed = React.useRef<ReturnPlan | null>(null);
   const refresh = React.useCallback(
-    async (intent?: ReturnCommand) => {
+    async (intent?: ReturnPlan) => {
       if (working.current || (intent && reviewed.current !== intent)) return;
       const version = ++generation.current;
       reviewed.current = null;
       working.current = true;
       setPreview(undefined);
       setBook(undefined);
+      setCanStop(undefined);
+      setStopped(false);
       setBusy(true);
       setError(false);
       const current = async () => {
@@ -93,14 +98,19 @@ function ReturnPanel({ scope, site, order }: { scope: ReturnIdentity; site: stri
           settings.stock_location_id === identity.location
         );
       };
-      const request = async (body?: ReturnCommand) => {
+      const request = async (body?: ReturnCommand, attempt?: string, stop = false) => {
         const timeout = new AbortController();
         const timer = setTimeout(() => timeout.abort(), 12000);
         try {
-          return await sdk.client.fetch(returnPath(identity.sale), {
-            ...(body ? { method: 'POST', body } : { method: 'GET', cache: 'no-store' as const }),
-            signal: timeout.signal,
-          });
+          return await sdk.client.fetch(
+            returnPath(identity.sale) + (attempt ? '?attempt=' + encodeURIComponent(attempt) : ''),
+            {
+              ...(body
+                ? { method: 'POST', body: stop ? { ...body, action: 'stop_' + body.action } : body }
+                : { method: 'GET', cache: 'no-store' as const }),
+              signal: timeout.signal,
+            },
+          );
         } finally {
           clearTimeout(timer);
         }
@@ -108,11 +118,20 @@ function ReturnPanel({ scope, site, order }: { scope: ReturnIdentity; site: stri
       try {
         const result = await syncReturn(
           identity,
-          { read: () => request(), send: request, current, store: demoReturnStorage(identity.sale) },
+          {
+            read: () => request(),
+            send: request,
+            attempt: (id) => request(undefined, id),
+            stop: (body) => request(body, undefined, true),
+            current,
+            store: demoReturnStorage(identity.sale),
+          },
           intent,
         );
         if (version !== generation.current) return;
         setBook(result.book);
+        setCanStop(result.canStop);
+        setStopped(!!result.stopped);
         if (result.verified || intent) void client.invalidateQueries({ queryKey: ['orders'] });
       } catch {
         if (version === generation.current) setError(true);
@@ -139,12 +158,12 @@ function ReturnPanel({ scope, site, order }: { scope: ReturnIdentity; site: stri
   );
   const available = book?.state === 'available';
   const receiving = book?.state === 'requested';
-  const received = book?.state === 'received';
+  const received = !canStop && book?.state === 'received';
   const match = book?.state === 'match_request' || book?.state === 'match_receive';
   const count = identity.lines.reduce((n, x) => n + x.quantity, 0);
   function review() {
     if (!book) return;
-    const intent = planReturn(book, () => uuid.v4());
+    const intent = canStop ? { stop: canStop } : planReturn(book, () => uuid.v4());
     if (intent) {
       reviewed.current = intent;
       setPreview(intent);
@@ -165,13 +184,22 @@ function ReturnPanel({ scope, site, order }: { scope: ReturnIdentity; site: stri
               {count} unit(s) · {book.lines.length} line(s) · {ils(book.amount)}
             </Text>
             {book.returned && <Text selectable>Return {book.returned}</Text>}
+            {stopped && (
+              <Text accessibilityLiveRegion="polite">Attempt blocked. No stock operation was sent for that ID.</Text>
+            )}
+            {canStop && (
+              <Text accessibilityLiveRegion="polite">
+                Unconfirmed {canStop.action === 'request' ? 'return request' : 'stock receipt'} · {canStop.id.slice(-8)}
+                . Verify before starting another action.
+              </Text>
+            )}
             {received && <Text accessibilityLiveRegion="polite">Stock received and verified</Text>}
             {receiving && <Text>Return requested. Stock has not been received.</Text>}
             {match && <Text>Existing movement found. Verify it without moving stock again.</Text>}
             {book.state === 'review' && <Text>Stock movement uncertain. Check with a manager. Do not retry.</Text>}
             {book.closed && <Text>Stock return · closed shift</Text>}
             {!book.closed &&
-              (available || receiving || match) &&
+              (available || receiving || match || canStop) &&
               (preview ? (
                 <>
                   {book.lines.map((line) => (
@@ -180,14 +208,22 @@ function ReturnPanel({ scope, site, order }: { scope: ReturnIdentity; site: stri
                     </Text>
                   ))}
                   <Text>
-                    {available
-                      ? 'Request all items back? Stock stays unchanged.'
-                      : receiving
-                        ? 'Confirm all units are back at this stock location and undamaged.'
-                        : 'Match the recorded operation only?'}
+                    {canStop
+                      ? 'Block this attempt only if it has not been issued? A delayed message will be rejected. No stock or money will move.'
+                      : available
+                        ? 'Request all items back? Stock stays unchanged.'
+                        : receiving
+                          ? 'Confirm all units are back at this stock location and undamaged.'
+                          : 'Match the recorded operation only?'}
                   </Text>
                   <Button onPress={() => void refresh(preview)}>
-                    {available ? 'Confirm return request' : receiving ? 'Confirm stock receipt' : 'Confirm stock match'}
+                    {canStop
+                      ? 'Block this attempt'
+                      : available
+                        ? 'Confirm return request'
+                        : receiving
+                          ? 'Confirm stock receipt'
+                          : 'Confirm stock match'}
                   </Button>
                   <Button
                     variant="outline"
@@ -201,7 +237,13 @@ function ReturnPanel({ scope, site, order }: { scope: ReturnIdentity; site: stri
                 </>
               ) : (
                 <Button onPress={review}>
-                  {available ? 'Review full return' : receiving ? 'Review stock receipt' : 'Review stock match'}
+                  {canStop
+                    ? 'Review unissued attempt'
+                    : available
+                      ? 'Review full return'
+                      : receiving
+                        ? 'Review stock receipt'
+                        : 'Review stock match'}
                 </Button>
               ))}
           </>

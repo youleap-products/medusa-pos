@@ -19,7 +19,16 @@ const record = identity.extend({
   request: uuid.nullable(),
   receipt: uuid.nullable(),
   returned: key.nullable(),
-  state: z.enum(['available', 'requested', 'received', 'review', 'match_request', 'match_receive']),
+  state: z.enum([
+    'available',
+    'requested',
+    'received',
+    'review',
+    'match_request',
+    'match_receive',
+    'waiting_request',
+    'waiting_receive',
+  ]),
 });
 const command = identity.extend({
   shift: uuid,
@@ -32,7 +41,11 @@ const command = identity.extend({
 export type ReturnIdentity = z.infer<typeof identity>;
 export type ReturnRecord = z.infer<typeof record>;
 export type ReturnCommand = z.infer<typeof command>;
+export type StopReturn = { stop: ReturnCommand };
+export type ReturnPlan = ReturnCommand | StopReturn;
 type IO = {
+  attempt?: (id: string) => Promise<unknown>;
+  stop?: (body: ReturnCommand) => Promise<unknown>;
   read: () => Promise<unknown>;
   send: (body: ReturnCommand) => Promise<unknown>;
   current: () => Promise<boolean>;
@@ -71,7 +84,9 @@ export function readReturn(value: unknown, context: ReturnIdentity) {
   if (b.state === 'available') check(!b.request && !b.receipt && !b.returned);
   else {
     check(b.request && b.receipt !== b.request);
-    if (b.state !== 'review') {
+    if (b.state === 'waiting_request') check(!b.closed && !b.receipt && !b.returned);
+    else if (b.state === 'waiting_receive') check(!b.closed && b.receipt && b.returned);
+    else if (b.state !== 'review') {
       check(b.returned);
       check(Boolean(b.receipt) === (b.state === 'received' || b.state === 'match_receive'));
     }
@@ -79,7 +94,14 @@ export function readReturn(value: unknown, context: ReturnIdentity) {
   return b;
 }
 export function planReturn(b: ReturnRecord, generate: () => string): ReturnCommand | null {
-  if (b.closed || b.state === 'received' || b.state === 'review') return null;
+  if (
+    b.closed ||
+    b.state === 'waiting_request' ||
+    b.state === 'waiting_receive' ||
+    b.state === 'received' ||
+    b.state === 'review'
+  )
+    return null;
   const { closed: _, state, receipt, ...rest } = b;
   const action = state === 'available' ? 'request' : state === 'requested' ? 'receive' : state;
   const id = action === 'match_request' ? b.request : action === 'match_receive' ? receipt : generate();
@@ -94,10 +116,61 @@ function matchMarker(i: ReturnCommand, b: ReturnRecord) {
   check(i.id === (request ? b.request : b.receipt));
   return b.state === 'received' || (request && b.state === 'requested');
 }
-// Never issue a second stock operation based on a timeout. Only a server
-// read of the very same movement may clear a local marker.
+const ticket = z.strictObject({
+  id: uuid,
+  sale: key,
+  shift: uuid,
+  state: z.enum(['absent', 'waiting', 'issued', 'stopped']),
+  command: command.nullable(),
+});
+function equalCommands(a: ReturnCommand, b: ReturnCommand) {
+  return (
+    a.action === b.action &&
+    a.shift === b.shift &&
+    a.id === b.id &&
+    a.returned === b.returned &&
+    a.request === b.request &&
+    same(a, b)
+  );
+}
+function held(book: ReturnRecord): ReturnCommand | null {
+  const { state, closed: _, receipt, ...rest } = book;
+  if (state === 'waiting_request')
+    return command.parse({ ...rest, action: 'request', request: null, id: book.request, confirm: true });
+  if (state === 'waiting_receive') return command.parse({ ...rest, action: 'receive', id: receipt, confirm: true });
+  return null;
+}
+// The only proof of a stopped command is the durable server entry, bound to
+// the exact operation, item lines, shift and payment. "Absent" is not proof.
+async function inspectAttempt(io: IO, book: ReturnRecord, attempt: ReturnCommand) {
+  check(io.attempt && io.stop && same(attempt, book) && attempt.shift === book.shift);
+  const request = attempt.action === 'request';
+  check(request || attempt.action === 'receive');
+  check(
+    request
+      ? attempt.request === null && attempt.returned === null
+      : !!attempt.request &&
+          !!attempt.returned &&
+          attempt.request === book.request &&
+          attempt.returned === book.returned &&
+          attempt.request !== attempt.id,
+  );
+  const proof = ticket.parse(await io.attempt(attempt.id));
+  check(proof.sale === book.sale && proof.shift === book.shift && proof.id === attempt.id);
+  if (proof.state === 'absent') check(!proof.command);
+  else check(proof.command && equalCommands(proof.command, attempt));
+  if (proof.state === 'waiting') {
+    const pending = held(book);
+    check(pending && equalCommands(attempt, pending));
+  } else {
+    check(proof.state !== 'issued' && attempt.id !== book.request && attempt.id !== book.receipt);
+  }
+  check(await io.current());
+  return proof.state;
+}
+type Result = { book: ReturnRecord; verified: boolean; canStop?: ReturnCommand; stopped?: boolean };
 const writing = new Set<string>();
-export async function syncReturn(context: ReturnIdentity, io: IO, intent?: ReturnCommand) {
+export async function syncReturn(context: ReturnIdentity, io: IO, intent?: ReturnPlan): Promise<Result> {
   const { sale } = identity.parse(context);
   check(!writing.has(sale));
   if (intent) writing.add(sale);
@@ -107,41 +180,62 @@ export async function syncReturn(context: ReturnIdentity, io: IO, intent?: Retur
     let expected = marker === null ? null : command.parse(JSON.parse(marker));
     if (expected) check(same(expected, context));
     if (intent) {
-      const action = command.parse(intent);
       const fresh = await read();
-      const planned = planReturn(fresh, () => action.id);
-      check(
-        planned &&
-          same(planned, action) &&
-          planned.action === action.action &&
-          planned.id === action.id &&
-          planned.shift === action.shift &&
-          planned.request === action.request &&
-          planned.returned === action.returned,
-      );
-      if (expected) {
-        check(!matchMarker(expected, fresh) && action.id === expected.id && action.action.startsWith('match_'));
+      const stopping = 'stop' in intent;
+      const action = command.parse(stopping ? intent.stop : intent);
+      if (stopping) {
+        const candidate = expected ?? held(fresh);
+        check(!fresh.closed && candidate && equalCommands(candidate, action));
+        const status = await inspectAttempt(io, fresh, action);
+        check(status === 'waiting' || status === 'absent');
+      } else {
+        const planned = planReturn(fresh, () => action.id);
+        check(planned && equalCommands(planned, action));
+        if (expected) {
+          check(!matchMarker(expected, fresh) && action.id === expected.id && action.action.startsWith('match_'));
+        }
       }
       check((await io.current()) && (await io.store.get()) === marker);
       expected = action;
+      // Retain the original intent even if the stop message or response is lost.
       marker = JSON.stringify(action);
       await io.store.save(marker);
       check((await io.store.get()) === marker && (await io.current()));
       try {
-        await io.send(action);
+        if (stopping) await io.stop!(action);
+        else await io.send(action);
       } catch {
         /* Only read back. */
       }
     }
     const book = await read();
     check(await io.current());
-    if (!expected || marker === null) return { book, verified: false };
-    if (matchMarker(expected, book)) {
-      await io.store.clearIf(marker);
-      return { book, verified: true };
+    const pending = held(book);
+    const candidate = expected ?? pending;
+    if (!candidate) return { book, verified: false };
+    if (
+      expected &&
+      marker !== null &&
+      expected.id ===
+        (expected.action === 'request' || expected.action === 'match_request' ? book.request : book.receipt) &&
+      !pending
+    ) {
+      if (matchMarker(expected, book)) {
+        await io.store.clearIf(marker);
+        return { book, verified: true };
+      }
+      check(['review', 'match_request', 'match_receive'].includes(book.state));
+      return { book, verified: false };
     }
-    check(['review', 'match_request', 'match_receive'].includes(book.state));
-    return { book, verified: false };
+    const state = await inspectAttempt(io, book, candidate);
+    check((await io.store.get()) === marker);
+    if (state === 'stopped') {
+      check(marker !== null && expected);
+      await io.store.clearIf(marker);
+      return { book, verified: false, stopped: true };
+    }
+    check(!book.closed);
+    return { book, verified: false, canStop: candidate };
   } finally {
     if (intent) writing.delete(sale);
   }
