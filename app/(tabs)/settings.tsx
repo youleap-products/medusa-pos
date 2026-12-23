@@ -1,3 +1,5 @@
+import { DemoShiftPanel } from '@/components/DemoShiftPanel';
+import { allowDemoShifts } from '@/utils/shifts/demo-shift';
 import { simulatedTerminal } from '@/utils/payment/terminal-setup';
 import { Globe } from '@/components/icons/globe';
 import { LogOut } from '@/components/icons/log-out';
@@ -142,6 +144,14 @@ export default function SettingsScreen() {
   const terminalId = caspitConfig.data?.terminalId ?? null;
   const isVerified = caspitConfig.data?.verified ?? false;
 
+  const clerk = auth.state.status === 'authenticated' ? auth.state.user.id : undefined;
+  const site = settings.data?.stock_location?.id;
+  const showShifts = allowDemoShifts(
+    simulatedTerminal,
+    process.env.EXPO_PUBLIC_POS_PICKUP_LAB,
+    process.env.EXPO_PUBLIC_POS_SHIFT_LAB,
+    medusaUrl ?? '',
+  );
   const profileSublabel = [userEmail, medusaUrl].filter(Boolean).join(' · ');
 
   return (
@@ -152,6 +162,10 @@ export default function SettingsScreen() {
         showsVerticalScrollIndicator={false}
       >
         <Text className="mb-6 text-3xl font-bold text-gray-900">Settings</Text>
+
+        {showShifts && site && clerk && (
+          <DemoShiftPanel key={JSON.stringify([medusaUrl, clerk, site])} clerk={clerk} location={site} />
+        )}
 
         {/* ── Account ── */}
         <Text className="mb-3 text-xs font-semibold uppercase tracking-widest text-gray-400">
@@ -233,7 +247,7 @@ export default function SettingsScreen() {
             colors={C.hardware}
             size={tileSize}
           />
-          {__DEV__ && (
+          {__DEV__ && !showShifts && (
             <Tile
               icon={(c) => <Store size={18} color={c} />}
               label="Opening Shift"

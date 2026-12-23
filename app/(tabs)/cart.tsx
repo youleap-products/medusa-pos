@@ -1,3 +1,4 @@
+import { DemoCheckoutGate } from '@/components/DemoShiftPanel';
 import { useAuthenticated } from '@/contexts/auth';
 import { demoReview } from '@/utils/payment/demo-review';
 import { kv } from '@/utils/storage/kv';
@@ -221,6 +222,19 @@ export default function CartScreen() {
     );
   }
 
+  const checkout = (
+    <Button
+      className="flex-1"
+      disabled={!draftOrder.data.draft_order.items.length || draftOrder.isFetching || isUpdatingDraftOrder > 0}
+      onPress={() => {
+        if (!draftOrder.data?.draft_order.id) return;
+        router.push(`/checkout/${draftOrder.data.draft_order.id}`);
+      }}
+    >
+      Checkout
+    </Button>
+  );
+
   return (
     <>
       <Layout className="pb-6">
@@ -263,16 +277,17 @@ export default function CartScreen() {
             >
               Cancel Cart
             </Button>
-            <Button
-              className="flex-1"
-              disabled={!draftOrder.data.draft_order.items.length || draftOrder.isFetching || isUpdatingDraftOrder > 0}
-              onPress={() => {
-                if (!draftOrder.data?.draft_order.id) return;
-                router.push(`/checkout/${draftOrder.data.draft_order.id}`);
-              }}
-            >
-              Checkout
-            </Button>
+            {localLab && process.env.EXPO_PUBLIC_POS_SHIFT_LAB === '1' ? (
+              <DemoCheckoutGate
+                key={JSON.stringify([medusaUrl, user.id, site])}
+                clerk={user.id}
+                location={site ?? ''}
+              >
+                {checkout}
+              </DemoCheckoutGate>
+            ) : (
+              checkout
+            )}
           </View>
         </View>
       </Layout>
