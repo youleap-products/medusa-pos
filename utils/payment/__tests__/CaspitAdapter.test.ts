@@ -244,3 +244,16 @@ describe('CaspitAdapter.verifyConfig (SmartRetail 1.53 §16)', () => {
     }
   });
 });
+
+it.each(['resolved', 'cancelled'])('releases the terminal timeout after a %s probe', async outcome => {
+  jest.useFakeTimers();
+  try {
+    const baseline = jest.getTimerCount();
+    if (outcome === 'resolved') mockSendIntent.mockResolvedValueOnce('<Response><ResultCode>10003</ResultCode></Response>');
+    else mockSendIntent.mockRejectedValueOnce({ code: 'CANCELLED' });
+    await new CaspitAdapter().verifyConfig({ terminalId: '0000123' });
+    expect(jest.getTimerCount()).toBe(baseline);
+  } finally {
+    jest.useRealTimers();
+  }
+});

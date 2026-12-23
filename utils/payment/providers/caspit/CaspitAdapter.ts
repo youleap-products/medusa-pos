@@ -61,13 +61,18 @@ async function getCaspitConfig(): Promise<CaspitWireConfig> {
 }
 
 async function sendWithTimeout(xml: string, timeoutMs = TIMEOUT_MS): Promise<string> {
-  const timeout = new Promise<never>((_, reject) =>
-    setTimeout(
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(
       () => reject(Object.assign(new Error('Terminal timeout'), { code: 'TIMEOUT' })),
       timeoutMs
-    )
-  );
-  return Promise.race([IntentBridge.sendIntent(xml), timeout]);
+    );
+  });
+  try {
+    return await Promise.race([IntentBridge.sendIntent(xml), timeout]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
 }
 
 function handleError(err: any): PaymentResult {
