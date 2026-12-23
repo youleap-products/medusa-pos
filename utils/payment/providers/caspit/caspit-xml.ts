@@ -64,11 +64,11 @@ function tag(name: string, value: string): string {
  * @param config - Runtime terminal identity (Caspit TerminalId + TermNo)
  * @param extraTags - Pre-serialized XML tag strings specific to the transaction type
  */
-function baseRequest(command: string, config: CaspitWireConfig, extraTags: string[]): string {
+function baseRequest(command: string, config: CaspitWireConfig, extraTags: string[], id = requestId()): string {
   return [
     '<Request>',
     tag('Command', command),
-    tag('RequestId', requestId()),
+    tag('RequestId', id),
     tag('TerminalId', config.terminalId),
     tag('TermNo', config.termNo),
     tag('TimeoutInSeconds', TIMEOUT),
@@ -142,12 +142,8 @@ export function buildQueryXml(xfield: string, config: CaspitWireConfig): string 
  * Builds the XML for a connectivity test (Cmd 003 CommTest).
  *
  * Used by `verifyConfig` to probe a candidate Terminal ID before persisting it.
- * `CheckShva=1` extends the test to verify the pinpad can reach the acquirer
- * (Shva), so a green check here means the next real charge has a genuine
- * chance of succeeding — not just that the Caspit app is installed.
+ * CheckShva requests a connection test only. The reply must correspond to this request.
  */
-export function buildCommTestXml(config: CaspitWireConfig): string {
-  return baseRequest('003', config, [
-    tag('CheckShva', '1'),
-  ]);
+export function buildCommTestXml(config: CaspitWireConfig, id = requestId()): string {
+  return baseRequest('003', config, [tag('CheckShva', '1')], id);
 }

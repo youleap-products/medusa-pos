@@ -54,19 +54,25 @@ export type CaspitConfig = {
   verified: boolean;
 };
 
+// Old 'true' values could be set without a Shva check. Keep the ID and let the
+// operator re-verify. An interrupted save must not transfer another ID's badge.
+function commTestMarker(id: string): string {
+  return `comm-003-v2:${id}`;
+}
+
 export const caspitStorage = {
   async loadConfig(): Promise<CaspitConfig> {
     const [terminalId, verifiedRaw] = await Promise.all([
       kv.get(KEYS.CASPIT_TERMINAL_ID),
       kv.get(KEYS.CASPIT_VERIFIED),
     ]);
-    return { terminalId, verified: verifiedRaw === 'true' };
+    return { terminalId, verified: !!terminalId && verifiedRaw === commTestMarker(terminalId) };
   },
 
   async saveConfig(terminalId: string, verified: boolean): Promise<void> {
     await Promise.all([
       kv.set(KEYS.CASPIT_TERMINAL_ID, terminalId),
-      kv.set(KEYS.CASPIT_VERIFIED, verified ? 'true' : 'false'),
+      kv.set(KEYS.CASPIT_VERIFIED, verified ? commTestMarker(terminalId) : 'false'),
     ]);
   },
 

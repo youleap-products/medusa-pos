@@ -157,3 +157,90 @@ describe('CaspitAdapter.getStatus', () => {
     expect(sentXml).toContain('<Xfield>order-001</Xfield>');
   });
 });
+
+describe('CaspitAdapter.verifyConfig (SmartRetail 1.53 §16)', () => {
+  const candidate = { terminalId: '0000123' };
+  const verify = () => new CaspitAdapter().verifyConfig(candidate);
+  function reply(shva: string, change: (xml: string) => string = xml => xml) {
+    mockSendIntent.mockImplementationOnce(async (request: string) => {
+      const echo = request.match(/<RequestId>\d+<\/RequestId>/)?.[0];
+      return change(
+        '<Response><Command>003</Command><TerminalId>0000123</TerminalId><TermNo>001</TermNo>' +
+        echo + '<ResultCode>0</ResultCode>' + shva + '</Response>'
+      );
+    });
+  }
+  const online = '<ShvaCommStatus>1</ShvaCommStatus>';
+
+  it('probes the terminal and Shva once, without a financial command', async () => {
+    reply(online);
+    expect(await verify()).toEqual({ ok: true });
+    expect(mockSendIntent).toHaveBeenCalledTimes(1);
+    const request = mockSendIntent.mock.calls[0][0];
+    expect(request).toContain('<Command>003</Command>');
+    expect(request).toContain('<CheckShva>1</CheckShva>');
+    expect(request).not.toMatch(/<(Amount|Mti|TranType|Xfield)>/i);
+  });
+
+  it.each([
+    ['0', 'SHVA_UNREACHABLE'],
+    ['9', 'SHVA_UNVERIFIED'],
+    ['', 'SHVA_UNVERIFIED'],
+    ['2', 'SHVA_UNVERIFIED'],
+  ])('distinguishes Shva status "%s" from success', async (status, code) => {
+    reply('<ShvaCommStatus>' + status + '</ShvaCommStatus>');
+    expect(await verify()).toMatchObject({ ok: false, code });
+  });
+
+  it.each(['', '<CheckShvaResult>0</CheckShvaResult>', '<ShvaCommStatus/>'])(
+    'keeps the terminal unverified without the vendor status (%#)', async fields => {
+      reply(fields);
+      expect(await verify()).toMatchObject({ ok: false, code: 'SHVA_UNVERIFIED' });
+    }
+  );
+
+  it.each([
+    ['<Command>003</Command>', '<Command>001</Command>'],
+    ['<TermNo>001</TermNo>', '<TermNo>002</TermNo>'],
+    ['<TerminalId>0000123</TerminalId>', '<TerminalId>0000124</TerminalId>'],
+    ['<RequestId>', '<RequestId>999'],
+    ['<ResultCode>0</ResultCode>', '<ResultCode>0</ResultCode><ResultCode>2</ResultCode>'],
+    [online, online + '<ShvaCommStatus>0</ShvaCommStatus>'],
+    [online, online + '<CheckShvaResult>1</CheckShvaResult>'],
+    [online, '<Other>' + online + '</Other>'],
+    [online, '<!--' + online + '-->'],
+    ['</Response>', ''],
+    ['<Response>', '<!DOCTYPE Response><Response>'],
+  ])('does not accept a mismatched or ambiguous response (%#)', async (from, to) => {
+    reply(online, xml => xml.replace(from, to));
+    expect(await verify()).toMatchObject({ ok: false });
+  });
+
+  it('retains the wrong terminal ID explanation', async () => {
+    mockSendIntent.mockResolvedValueOnce('<Response><ResultCode>10003</ResultCode></Response>');
+    expect(await verify()).toMatchObject({ ok: false, code: 'WRONG_TERMINAL_ID' });
+  });
+
+  it('does not expose an unexpected reply in the user message', async () => {
+    mockSendIntent.mockResolvedValueOnce('<Response><ResultCode>private-test-data</ResultCode></Response>');
+    const result = await verify();
+    expect(result).toMatchObject({ ok: false, code: 'UNKNOWN' });
+    expect(JSON.stringify(result)).not.toContain('private-test-data');
+  });
+
+  it('does not send an invalid candidate to the Android app', async () => {
+    const result = await new CaspitAdapter().verifyConfig({ terminalId: '12' });
+    expect(result).toMatchObject({ ok: false, code: 'WRONG_TERMINAL_ID' });
+    expect(mockSendIntent).not.toHaveBeenCalled();
+  });
+
+  it('distinguishes an unlinked native bridge from an absent payment app', async () => {
+    const send = NativeModules.IntentBridge.sendIntent;
+    try {
+      NativeModules.IntentBridge.sendIntent = undefined;
+      expect(await verify()).toMatchObject({ ok: false, code: 'BRIDGE_UNAVAILABLE' });
+    } finally {
+      NativeModules.IntentBridge.sendIntent = send;
+    }
+  });
+});

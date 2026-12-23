@@ -80,14 +80,14 @@ class HardwareService {
 
     const sample: ReceiptData = {
       items: [
-        { title: 'Hardware test print', quantity: 1, unitPrice: 100 },
+        { title: 'תיק כתף', quantity: 2, unitPrice: 12900 },
       ],
-      subtotal: 100,
+      subtotal: 25800,
       taxTotal: 0,
       discountTotal: 0,
-      total: 100,
+      total: 25800,
       currencyCode: 'ils',
-      tenders: [{ method: 'cash', amount: 100 }],
+      tenders: [{ method: 'cash', amount: 25800 }],
     };
     // Two presses before the button disables must share one diagnostic,
     // including an uncertain dispatch result. Real sales stay independent.

@@ -55,6 +55,8 @@ export type VerifyResult =
     };
 
 export type VerifyErrorCode =
+  | 'BRIDGE_UNAVAILABLE' // native Android integration missing from this build
+  | 'SHVA_UNVERIFIED'    // terminal reachable, Shva result absent, unchecked or ambiguous
   | 'NOT_INSTALLED'      // Caspit Android app not found on this device
   | 'WRONG_TERMINAL_ID'  // pinpad rejected the id (Caspit ResultCode 10003 / similar)
   | 'SHVA_UNREACHABLE'   // pinpad ok, but the acquirer is unreachable right now

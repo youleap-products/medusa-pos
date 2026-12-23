@@ -74,6 +74,8 @@ export const reconciliationOrderStatusQuery = (
 
 export function shouldDehydrateCheckoutQuery(query: Query): boolean {
   const [resource, purpose] = query.queryKey;
+  // The terminal ID and its check belong in device storage only.
+  if (resource === 'caspit-config') return false;
   if (resource === 'orders' && purpose === 'pos-reconciliation') return false;
   return defaultShouldDehydrateQuery(query);
 }

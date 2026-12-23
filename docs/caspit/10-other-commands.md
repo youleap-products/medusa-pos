@@ -38,24 +38,35 @@ Tests that the pinpad is alive and optionally checks connectivity to Shva.
 
 ```xml
 <Response>
+  <Command>003</Command>
+  <TerminalId>0880381</TerminalId>
+  <TermNo>001</TermNo>
+  <RequestId>20231201120000</RequestId>
   <ResultCode>0</ResultCode>
   <CardInside>0</CardInside>
   <SmartRetailVersion>1.53</SmartRetailVersion>
   <AshraitEMVVersion>...</AshraitEMVVersion>
   <ShvaVersion>...</ShvaVersion>
-  <CheckShvaResult>0</CheckShvaResult>     <!-- 0=OK, non-zero=unreachable -->
-  <CheckSwitchResult>0</CheckSwitchResult>
-  <CheckCaspitResult>0</CheckCaspitResult>
+  <ShvaCommStatus>1</ShvaCommStatus>
+  <SwitchCommStatus>9</SwitchCommStatus>
+  <CaspitCommStatus>9</CaspitCommStatus>
 </Response>
 ```
 
 | Tag | Description |
 |-----|-------------|
 | `CardInside` | `1`=card stuck in reader (added v1.5) |
-| `CheckShvaResult` | `0`=Shva reachable |
+| `ShvaCommStatus` | `1` = connected, `0` = connection error, `9` = unchecked |
 | `SmartRetailVersion` | Pinpad firmware version |
 
 ---
+
+The [vendor specification](../vendor/caspit-smartretail-spec.md) §16.2 defines the status codes above.
+This build expects a matching command, terminal, register and request ID, a successful
+ResultCode and explicit Shva connectivity. A missing or ambiguous status leaves the
+check unverified. Confirm the actual reply format on a test terminal. This probe
+does not authorize a payment or transmit transactions. A previous saved terminal
+number remains usable and needs a new check to earn the verification badge.
 
 ## Section 20: Retrieve File — Command 016
 

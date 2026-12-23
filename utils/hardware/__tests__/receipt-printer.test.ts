@@ -348,3 +348,15 @@ describe('receipt printer diagnostics', () => {
     await expect(hardwareService.printReceipt(receipt)).resolves.toBeUndefined();
   });
 });
+
+it('sends a single marked Hebrew sample with independently checkable prices', async () => {
+  jest.mocked(isHardwareEnabled).mockReturnValue(false);
+  const printer = mockPrinter(jest.fn());
+  await hardwareService.testPrinter();
+  const text = printer.printerText.mock.calls.flat().join('');
+  expect(text).toMatch(/^PRINTER TEST - NOT A RECEIPT\n/);
+  expect(text).toContain('תיק כתף\n  x2  129.00 ILS   258.00 ILS\n');
+  expect(text).toContain('Total: 258.00 ILS\n');
+  expect(text).not.toContain('Order #');
+  expect(printer.commitPrinterBuffer).toHaveBeenCalledTimes(1);
+});

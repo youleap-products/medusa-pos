@@ -57,6 +57,10 @@ function CheckRow({
 
 function errorMessage(result: VerifyResult & { ok: false }): string {
   switch (result.code) {
+    case 'BRIDGE_UNAVAILABLE':
+      return 'This build is missing the Android terminal bridge. Check the POS app build before reinstalling Caspit.';
+    case 'SHVA_UNVERIFIED':
+      return 'The terminal responded. Shva connectivity was not confirmed.';
     case 'NOT_INSTALLED':
       return 'Caspit app not found. Make sure it is installed and running on this device.';
     case 'WRONG_TERMINAL_ID':
@@ -73,37 +77,26 @@ function errorMessage(result: VerifyResult & { ok: false }): string {
 export const TerminalIdStep: React.FC<TerminalIdStepProps> = ({ onComplete }) => {
   const [value, setValue] = useState('');
   const [verifyState, setVerifyState] = useState<VerifyState>({ phase: 'idle' });
+  const checkInFlight = useRef(false);
   const continueOpacity = useRef(new Animated.Value(0)).current;
 
   const validationError = FIELD.validate(value);
   const canVerify = validationError === null;
 
-  const terminalStatus: 'idle' | 'pending' | 'ok' | 'fail' =
-    verifyState.phase === 'idle'
-      ? 'idle'
-      : verifyState.phase === 'checking'
-        ? 'pending'
-        : verifyState.result.ok
-          ? 'ok'
-          : 'fail';
-
-  const shvaStatus: 'idle' | 'pending' | 'ok' | 'fail' =
-    verifyState.phase === 'idle'
-      ? 'idle'
-      : verifyState.phase === 'checking'
-        ? 'pending'
-        : verifyState.result.ok
-          ? 'ok'
-          : verifyState.result.ok === false && verifyState.result.code === 'SHVA_UNREACHABLE'
-            ? 'fail'
-            : verifyState.result.ok === false && verifyState.result.code === 'WRONG_TERMINAL_ID'
-              ? 'idle' // shva check didn't run
-              : 'idle';
+  const failure = verifyState.phase === 'done' && !verifyState.result.ok ? verifyState.result : undefined;
+  const connected = failure?.code === 'SHVA_UNREACHABLE' || failure?.code === 'SHVA_UNVERIFIED';
+  const pending = verifyState.phase === 'checking' ? 'pending' : 'idle';
+  const terminalStatus = verifyState.phase !== 'done' ? pending : verifyState.result.ok || connected ? 'ok' : 'fail';
+  const shvaStatus = verifyState.phase !== 'done'
+    ? pending
+    : verifyState.result.ok ? 'ok' : failure?.code === 'SHVA_UNREACHABLE' ? 'fail' : 'idle';
 
   const isVerified = verifyState.phase === 'done' && verifyState.result.ok;
-  const hasFailed = verifyState.phase === 'done' && !verifyState.result.ok;
+  const hasFailed = !!failure;
 
   const handleVerify = async () => {
+    if (!canVerify || checkInFlight.current) return;
+    checkInFlight.current = true;
     setVerifyState({ phase: 'checking' });
 
     try {
@@ -118,11 +111,13 @@ export const TerminalIdStep: React.FC<TerminalIdStepProps> = ({ onComplete }) =>
           useNativeDriver: true,
         }).start();
       }
-    } catch (err: any) {
+    } catch {
       setVerifyState({
         phase: 'done',
-        result: { ok: false, code: 'UNKNOWN', message: err?.message ?? 'Unexpected error' },
+        result: { ok: false, code: 'UNKNOWN', message: 'Could not complete the terminal check.' },
       });
+    } finally {
+      checkInFlight.current = false;
     }
   };
 
@@ -131,7 +126,7 @@ export const TerminalIdStep: React.FC<TerminalIdStepProps> = ({ onComplete }) =>
   };
 
   const handleContinue = () => {
-    onComplete(value, true);
+    if (isVerified && canVerify) onComplete(value, true);
   };
 
   return (
@@ -150,6 +145,7 @@ export const TerminalIdStep: React.FC<TerminalIdStepProps> = ({ onComplete }) =>
       <TextInput
         value={value}
         onChangeText={(t) => {
+          if (checkInFlight.current) return;
           setValue(t);
           setVerifyState({ phase: 'idle' });
           continueOpacity.setValue(0);
@@ -166,7 +162,7 @@ export const TerminalIdStep: React.FC<TerminalIdStepProps> = ({ onComplete }) =>
       )}
 
       {/* Verify button */}
-      {verifyState.phase !== 'done' || hasFailed ? (
+      {!isVerified ? (
         <TouchableOpacity
           onPress={handleVerify}
           disabled={!canVerify || verifyState.phase === 'checking'}
@@ -201,9 +197,9 @@ export const TerminalIdStep: React.FC<TerminalIdStepProps> = ({ onComplete }) =>
       )}
 
       {/* Error copy */}
-      {hasFailed && verifyState.phase === 'done' && (
+      {failure && (
         <View className="mt-4">
-          <Text className="text-sm text-red-600">{errorMessage(verifyState.result as VerifyResult & { ok: false })}</Text>
+          <Text className="text-sm text-red-600">{errorMessage(failure)}</Text>
         </View>
       )}
 
@@ -220,16 +216,17 @@ export const TerminalIdStep: React.FC<TerminalIdStepProps> = ({ onComplete }) =>
         </TouchableOpacity>
       )}
 
-      {/* Animated Continue — slides in on success */}
-      <Animated.View style={{ opacity: continueOpacity, marginTop: 16 }}>
-        <TouchableOpacity
-          onPress={handleContinue}
-          className="rounded-xl bg-green-600 px-6 py-4"
-          activeOpacity={0.8}
-        >
-          <Text className="text-center text-base font-semibold text-white">Continue</Text>
-        </TouchableOpacity>
-      </Animated.View>
+      {isVerified && (
+        <Animated.View style={{ opacity: continueOpacity, marginTop: 16 }}>
+          <TouchableOpacity
+            onPress={handleContinue}
+            className="rounded-xl bg-green-600 px-6 py-4"
+            activeOpacity={0.8}
+          >
+            <Text className="text-center text-base font-semibold text-white">Continue</Text>
+          </TouchableOpacity>
+        </Animated.View>
+      )}
     </View>
   );
 };

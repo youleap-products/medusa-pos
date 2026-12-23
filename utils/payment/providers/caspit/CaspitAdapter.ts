@@ -17,6 +17,7 @@ import {
   buildCommTestXml,
   type CaspitWireConfig,
 } from './caspit-xml';
+import { parseCommTest } from './comm-test';
 import { parseResponse } from './caspit.parser';
 import { caspitStorage } from '@/utils/storage';
 
@@ -128,47 +129,32 @@ export class CaspitAdapter implements PaymentProvider {
       return { ok: false, code: 'NOT_INSTALLED', message: 'Not running on Android' };
     }
 
-    if (!IntentBridge) {
-      return { ok: false, code: 'NOT_INSTALLED', message: 'Caspit app not found on this device' };
+    if (typeof IntentBridge?.sendIntent !== 'function') {
+      return { ok: false, code: 'BRIDGE_UNAVAILABLE', message: 'This build cannot open the Android terminal bridge.' };
+    }
+    if (typeof candidate.terminalId !== 'string' || !/^\d{7}$/.test(candidate.terminalId)) {
+      return { ok: false, code: 'WRONG_TERMINAL_ID', message: 'Enter a 7-digit terminal ID.' };
     }
 
     const config: CaspitWireConfig = { terminalId: candidate.terminalId, termNo: '001' };
-    const xml = buildCommTestXml(config);
+    const id = Date.now().toString();
+    const xml = buildCommTestXml(config, id);
 
     let rawXml: string;
     try {
       rawXml = await sendWithTimeout(xml, VERIFY_TIMEOUT_MS);
     } catch (err: any) {
-      if (err.code === 'TIMEOUT') {
+      if (err?.code === 'TIMEOUT') {
         return { ok: false, code: 'TIMEOUT', message: 'No response from terminal within 15 seconds' };
       }
-      if (err.code === 'CANCELLED') {
+      if (err?.code === 'CANCELLED') {
         return { ok: false, code: 'UNKNOWN', message: 'Verification cancelled by user' };
       }
-      return { ok: false, code: 'NOT_INSTALLED', message: err.message ?? 'Failed to reach Caspit app' };
-    }
-
-    // Parse the CommTest response
-    const resultCode = rawXml.match(/<ResultCode>([^<]*)<\/ResultCode>/)?.[1];
-    const checkShvaResult = rawXml.match(/<CheckShvaResult>([^<]*)<\/CheckShvaResult>/)?.[1];
-
-    if (resultCode === '0') {
-      // Terminal ID accepted; check Shva reachability
-      if (checkShvaResult && checkShvaResult !== '0') {
-        return { ok: false, code: 'SHVA_UNREACHABLE', message: 'Terminal reached but acquirer is unreachable' };
+      if (err?.code === 'NOT_INSTALLED') {
+        return { ok: false, code: 'NOT_INSTALLED', message: 'Caspit app not found on this device.' };
       }
-      return { ok: true };
+      return { ok: false, code: 'UNKNOWN', message: 'Could not complete the check. Check the Caspit app and terminal.' };
     }
-
-    // ResultCode 10003 = wrong terminal ID (per Caspit spec)
-    if (resultCode === '10003') {
-      return { ok: false, code: 'WRONG_TERMINAL_ID', message: 'Terminal rejected this ID — check the 7-digit number' };
-    }
-
-    return {
-      ok: false,
-      code: 'UNKNOWN',
-      message: `Terminal returned ResultCode ${resultCode ?? 'unknown'}`,
-    };
+    return parseCommTest(rawXml, config, id);
   }
 }
