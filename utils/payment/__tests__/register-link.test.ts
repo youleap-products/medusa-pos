@@ -37,7 +37,7 @@ it('only issues once after an explicit admission even if the acknowledgement is 
 });
 it('rejects a changed amount and unbound cancellation before dispatch', async () => {
   const { terminal, send } = fixture(answer, answer);
-  expect(await terminal.charge({ ...card, orderId: "other" })).toMatchObject(hold);
+  expect(await terminal.charge({ ...card, orderId: 'other' })).toMatchObject(hold);
   expect(await terminal.charge({ ...card, amount: 1 })).toMatchObject(hold);
   expect(await terminal.cancel(answer.uid, card.amount)).toMatchObject(hold);
   expect(send).not.toHaveBeenCalled();

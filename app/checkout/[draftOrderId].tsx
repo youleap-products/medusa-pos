@@ -55,7 +55,13 @@ import {
 import { cardJournal } from '@/utils/payment/card-journal';
 import { paymentService } from '@/utils/payment/PaymentService';
 import { getCaspitChargeCurrencyError } from '@/utils/payment/providers/caspit/caspit-xml';
-import { checkTenderDraft, getTenderCurrencyError, matchesTenderCart, parseTenderAmount, type TenderCart } from '@/utils/payment/tender-total';
+import {
+  checkTenderDraft,
+  getTenderCurrencyError,
+  matchesTenderCart,
+  parseTenderAmount,
+  type TenderCart,
+} from '@/utils/payment/tender-total';
 import { orderCompletionStorage } from '@/utils/storage';
 import { sameDraftPrice } from '@/utils/payment/source-price';
 import { shortenXfield } from '@/utils/payment/xfield';
@@ -68,7 +74,16 @@ import { FlashList, ListRenderItem } from '@shopify/flash-list';
 import { useIsMutating } from '@tanstack/react-query';
 import { router, useFocusEffect, useLocalSearchParams, usePathname } from 'expo-router';
 import React from 'react';
-import { ActivityIndicator, Alert, Image, Pressable, ScrollView, TextInput, TouchableOpacity, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  Image,
+  Pressable,
+  ScrollView,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import * as z from 'zod/v4';
 
 type AddTenderState = 'idle' | 'verifying' | 'charging' | 'failed';
@@ -158,9 +173,7 @@ const CustomerBadge: React.FC<{ customer: AdminDraftOrder['customer'] }> = ({ cu
         </View>
         <View className="flex-1">
           <Text className="text-sm font-medium">{customerName}</Text>
-          {customerName !== customer.email && (
-            <Text className="text-xs text-gray-400">{customer.email}</Text>
-          )}
+          {customerName !== customer.email && <Text className="text-xs text-gray-400">{customer.email}</Text>}
         </View>
         <ChevronDown size={16} color="#888888" />
       </TouchableOpacity>
@@ -287,7 +300,7 @@ const ChargingOverlay: React.FC<{
     <View className="items-center gap-2">
       <Text className="text-4xl font-bold">{amount}</Text>
       <Text className="text-lg">Waiting for payment</Text>
-      <Text className="text-sm text-gray-400 text-center">Present card on terminal</Text>
+      <Text className="text-center text-sm text-gray-400">Present card on terminal</Text>
     </View>
     <Button variant="outline" className="w-full" onPress={onCancel}>
       Cancel
@@ -308,12 +321,8 @@ const FailedOverlay: React.FC<{
     </View>
     <View className="items-center gap-2">
       <Text className="text-2xl font-bold text-error-500">Payment declined</Text>
-      {error.message && (
-        <Text className="text-sm text-gray-400 text-center">{error.message}</Text>
-      )}
-      {error.code && (
-        <Text className="text-xs text-gray-400">{error.code}</Text>
-      )}
+      {error.message && <Text className="text-center text-sm text-gray-400">{error.message}</Text>}
+      {error.code && <Text className="text-xs text-gray-400">{error.code}</Text>}
     </View>
     <View className="w-full gap-3">
       <Button onPress={onRetry} className="w-full">
@@ -364,7 +373,9 @@ function SampleSale() {
               onChangeText={setInput}
               className="rounded-lg border border-gray-400 bg-white p-3 text-black"
             />
-            <Button variant="outline" onPress={() => setInput('')}>Remove tip</Button>
+            <Button variant="outline" onPress={() => setInput('')}>
+              Remove tip
+            </Button>
           </>
         )}
         {amounts ? (
@@ -378,14 +389,28 @@ function SampleSale() {
         {confirmed ? (
           <>
             <Text>Preview confirmed. No charge made.</Text>
-            <Button onPress={() => { setInput(''); setConfirmed(false); }}>New demo</Button>
+            <Button
+              onPress={() => {
+                setInput('');
+                setConfirmed(false);
+              }}
+            >
+              New demo
+            </Button>
           </>
         ) : (
-          <Button disabled={!amounts} onPress={() => { if (amounts) setConfirmed(true); }}>
+          <Button
+            disabled={!amounts}
+            onPress={() => {
+              if (amounts) setConfirmed(true);
+            }}
+          >
             Confirm preview
           </Button>
         )}
-        <Button variant="outline" onPress={() => router.back()}>Exit demo</Button>
+        <Button variant="outline" onPress={() => router.back()}>
+          Exit demo
+        </Button>
       </View>
     </Layout>
   );
@@ -535,7 +560,13 @@ function LiveCheckout() {
       !currentDraftOrder.isPaused &&
       !draftOrder.isPaused &&
       sameDraftPrice(draftOrder.data, currentDraftOrder.data?.draft_order),
-    [draftOrder.data, draftOrder.isPaused, currentDraftOrder.data, currentDraftOrder.isError, currentDraftOrder.isPaused],
+    [
+      draftOrder.data,
+      draftOrder.isPaused,
+      currentDraftOrder.data,
+      currentDraftOrder.isError,
+      currentDraftOrder.isPaused,
+    ],
   );
   const pricesReady = !updating && pricesMatch && !cartChanged;
 
@@ -545,10 +576,14 @@ function LiveCheckout() {
   const review = React.useRef(false);
   const removing = React.useRef(false);
   const checkoutFocus = React.useRef<symbol | undefined>(undefined);
-  useFocusEffect(React.useCallback(() => {
-    checkoutFocus.current = Symbol(draftOrderId);
-    return () => { checkoutFocus.current = undefined; };
-  }, [draftOrderId]));
+  useFocusEffect(
+    React.useCallback(() => {
+      checkoutFocus.current = Symbol(draftOrderId);
+      return () => {
+        checkoutFocus.current = undefined;
+      };
+    }, [draftOrderId]),
+  );
   const requireReview = () => {
     review.current = true;
     Alert.alert('Payment status unknown', 'Check the terminal and reconcile before any further payment. Do not retry.');
@@ -572,13 +607,24 @@ function LiveCheckout() {
       const reserved = await requestDemoClaim(
         async (body) => {
           const reserving = body.phase === 'reserve';
-          const response = await sdk.client.fetch<{ recoverable?: boolean; terminal?: string; clerk?: string; customer?: string; shift?: string }>(
-            '/admin/orders/' + draftOrderId + '/pos-demo-claim',
-            { method: 'POST', body: reserving ? { ...body, lookup, ...(linked ? { terminal: simulator } : {}) } : body },
-          );
+          const response = await sdk.client.fetch<{
+            recoverable?: boolean;
+            terminal?: string;
+            clerk?: string;
+            customer?: string;
+            shift?: string;
+          }>('/admin/orders/' + draftOrderId + '/pos-demo-claim', {
+            method: 'POST',
+            body: reserving ? { ...body, lookup, ...(linked ? { terminal: simulator } : {}) } : body,
+          });
           if (reserving && response?.recoverable !== true) throw new OrderReconciliationRequired();
           if (reserving && linked) {
-            if (response.terminal !== simulator || response.clerk !== user.id || response.customer !== customer || !response.shift) {
+            if (
+              response.terminal !== simulator ||
+              response.clerk !== user.id ||
+              response.customer !== customer ||
+              !response.shift
+            ) {
               throw new OrderReconciliationRequired();
             }
             shift = response.shift;
@@ -597,14 +643,28 @@ function LiveCheckout() {
       }
       const url = '/admin/orders/' + draftOrderId + '/pos-demo-terminal';
       const headers = { 'X-Pos-Demo-Session': demoSession, 'X-Pos-Terminal-Attempt': attempt };
-      const terminal = linked ? reservedTerminal({
-        terminal: simulator, draft: draftOrderId, shift, attempt, operation, clerk: user.id,
-        location: site!, customer: customer!, amount: tender.amount, currency: 'ils',
-        ref: operation === 'take' ? attempt : tender.demoRef!, original: tender.caspit_uid ?? null,
-      }, {
-        send: (command) => sdk.client.fetch(url, { method: 'POST', headers, body: { ...command } }),
-        read: () => sdk.client.fetch(url, { method: 'GET', headers, cache: 'no-store' }),
-      }) : undefined;
+      const terminal = linked
+        ? reservedTerminal(
+            {
+              terminal: simulator,
+              draft: draftOrderId,
+              shift,
+              attempt,
+              operation,
+              clerk: user.id,
+              location: site!,
+              customer: customer!,
+              amount: tender.amount,
+              currency: 'ils',
+              ref: operation === 'take' ? attempt : tender.demoRef!,
+              original: tender.caspit_uid ?? null,
+            },
+            {
+              send: (command) => sdk.client.fetch(url, { method: 'POST', headers, body: { ...command } }),
+              read: () => sdk.client.fetch(url, { method: 'GET', headers, cache: 'no-store' }),
+            },
+          )
+        : undefined;
       return {
         terminal,
         ref: reserved.ref,
@@ -626,7 +686,14 @@ function LiveCheckout() {
     const focus = checkoutFocus.current;
     if (!draftOrderId || !focus) return;
     if (review.current) return requireReview();
-    if (checkoutSubmitter.blocksTenderChanges() || completingDraft || charging.current || removing.current || remaining <= 0) return;
+    if (
+      checkoutSubmitter.blocksTenderChanges() ||
+      completingDraft ||
+      charging.current ||
+      removing.current ||
+      remaining <= 0
+    )
+      return;
     if (!cart || !pricesReady || !draftCurrencyCode || addTenderCurrencyError || requestedAmount <= 0) return;
     // Clamp to remaining so a single tender never overpays the order. Cash
     // overpayment is a cashier-side concern (count back change manually) — we
@@ -637,41 +704,49 @@ function LiveCheckout() {
     setAddState('verifying');
     try {
       const recoveryMarker = orderCompletionStorage(draftOrderId);
-      await applyTenderChange(draftOrderId, cardJournal.guardMarker(draftOrderId, recoveryMarker, tenders), tenders, async (commit) => {
-        const check = await checkTenderDraft(
-          { id: draftOrderId, totalMinorUnits: orderTotalAgorot, currencyCode: draftCurrencyCode, cart },
-          async () => {
-            const response = await sdk.admin.draftOrder.retrieve(draftOrderId, {
-              fields: DRAFT_PRICE_FIELDS,
-            }).catch(() => { throw new Error('Could not verify the current cart. Check your connection and refresh the cart.'); });
-            return response?.draft_order;
-          },
-          () => checkoutFocus.current === focus,
-        );
-        if (check === 'abandoned' || checkoutFocus.current !== focus) return;
-        if (check === 'changed') {
-          void draftOrder.refetch();
-          void currentDraftOrder.refetch();
-          Alert.alert('Cart changed', 'Review the updated cart and payment amount before continuing.');
-          return;
-        }
+      await applyTenderChange(
+        draftOrderId,
+        cardJournal.guardMarker(draftOrderId, recoveryMarker, tenders),
+        tenders,
+        async (commit) => {
+          const check = await checkTenderDraft(
+            { id: draftOrderId, totalMinorUnits: orderTotalAgorot, currencyCode: draftCurrencyCode, cart },
+            async () => {
+              const response = await sdk.admin.draftOrder
+                .retrieve(draftOrderId, {
+                  fields: DRAFT_PRICE_FIELDS,
+                })
+                .catch(() => {
+                  throw new Error('Could not verify the current cart. Check your connection and refresh the cart.');
+                });
+              return response?.draft_order;
+            },
+            () => checkoutFocus.current === focus,
+          );
+          if (check === 'abandoned' || checkoutFocus.current !== focus) return;
+          if (check === 'changed') {
+            void draftOrder.refetch();
+            void currentDraftOrder.refetch();
+            Alert.alert('Cart changed', 'Review the updated cart and payment amount before continuing.');
+            return;
+          }
 
           const reservation = demoSession ? await claim('take', { method: selectedMethod, amount }) : undefined;
           if (checkoutFocus.current !== focus) throw new OrderReconciliationRequired();
           const demoRef = reservation ? { demoRef: reservation.ref } : {};
-        if (!tenders.length) setFirstTenderCart(cart);
-        if (selectedMethod === 'cash') {
+          if (!tenders.length) setFirstTenderCart(cart);
+          if (selectedMethod === 'cash') {
             if (reservation) await reservation.confirm({ success: true });
             if (checkoutFocus.current !== focus) throw new OrderReconciliationRequired();
             commit(() => addTender({ method: 'cash', amount, currencyCode: draftCurrencyCode, ...demoRef }));
-          return;
-        }
+            return;
+          }
 
-        setChargingAmount(amount);
-        setAddState('charging');
-        setAddError({});
-        const result = await chargeDraftCard(
-          recoveryMarker,
+          setChargingAmount(amount);
+          setAddState('charging');
+          setAddError({});
+          const result = await chargeDraftCard(
+            recoveryMarker,
             async () => {
               if (checkoutFocus.current !== focus) {
                 if (reservation) throw new OrderReconciliationRequired();
@@ -690,42 +765,69 @@ function LiveCheckout() {
               if (reservation) await reservation.confirm(answer);
               return answer;
             },
-          (approved) => {
-            if (checkoutFocus.current !== focus) throw new OrderReconciliationRequired();
-            commit(() => addTender({
-              method: 'card',
-              amount,
-              currencyCode: draftCurrencyCode,
+            (approved) => {
+              if (checkoutFocus.current !== focus) throw new OrderReconciliationRequired();
+              commit(() =>
+                addTender({
+                  method: 'card',
+                  amount,
+                  currencyCode: draftCurrencyCode,
                   ...demoRef,
-              caspit_uid: approved.uid,
-              pan: approved.pan,
-              cardName: approved.cardName,
-            }));
-          },
-        );
-        if (!result || result.success) {
-          setAddState('idle');
-        } else {
-          setAddError({
-            code: result.errorCode,
-            message: result.errorMessage,
-            category: result.errorCategory,
-          });
-          setAddState('failed');
-        }
-      });
+                  caspit_uid: approved.uid,
+                  pan: approved.pan,
+                  cardName: approved.cardName,
+                }),
+              );
+            },
+          );
+          if (!result || result.success) {
+            setAddState('idle');
+          } else {
+            setAddError({
+              code: result.errorCode,
+              message: result.errorMessage,
+              category: result.errorCategory,
+            });
+            setAddState('failed');
+          }
+        },
+      );
     } catch (error) {
       void refreshPendingCompletion();
       setAddState('idle');
       if (checkoutFocus.current === focus) {
         if (error instanceof OrderReconciliationRequired) requireReview();
-        else Alert.alert('Payment unavailable', error instanceof Error ? error.message : 'Check the cart before taking payment.');
+        else
+          Alert.alert(
+            'Payment unavailable',
+            error instanceof Error ? error.message : 'Check the cart before taking payment.',
+          );
       }
     } finally {
-      setAddState(state => state === 'verifying' ? 'idle' : state);
+      setAddState((state) => (state === 'verifying' ? 'idle' : state));
       charging.current = false;
     }
-  }, [claim, demoSession, draftOrderId, cart, pricesReady, draftOrder, currentDraftOrder, sdk, orderTotalAgorot, draftCurrencyCode, addTenderCurrencyError, requestedAmount, remaining, selectedMethod, addTender, completingDraft, checkoutSubmitter, tenders, refreshPendingCompletion]);
+  }, [
+    claim,
+    demoSession,
+    draftOrderId,
+    cart,
+    pricesReady,
+    draftOrder,
+    currentDraftOrder,
+    sdk,
+    orderTotalAgorot,
+    draftCurrencyCode,
+    addTenderCurrencyError,
+    requestedAmount,
+    remaining,
+    selectedMethod,
+    addTender,
+    completingDraft,
+    checkoutSubmitter,
+    tenders,
+    refreshPendingCompletion,
+  ]);
 
   const handleRemoveTender = React.useCallback(
     async (tender: Tender) => {
@@ -736,42 +838,47 @@ function LiveCheckout() {
       removing.current = true;
       try {
         const recoveryMarker = orderCompletionStorage(draftOrderId);
-        await applyTenderChange(draftOrderId, cardJournal.guardMarker(draftOrderId, recoveryMarker, tenders), tenders, async (commit) => {
-          if (checkoutFocus.current !== focus) return;
+        await applyTenderChange(
+          draftOrderId,
+          cardJournal.guardMarker(draftOrderId, recoveryMarker, tenders),
+          tenders,
+          async (commit) => {
+            if (checkoutFocus.current !== focus) return;
             const reservation = demoSession ? await claim('remove', tender) : undefined;
             if (checkoutFocus.current !== focus) throw new OrderReconciliationRequired();
-          if (tender.method === 'cash') {
+            if (tender.method === 'cash') {
               if (reservation) await reservation.confirm({ success: true });
               if (checkoutFocus.current !== focus) throw new OrderReconciliationRequired();
-            commit(() => removeTender(tender.id));
-            return;
-          }
+              commit(() => removeTender(tender.id));
+              return;
+            }
 
-          await voidDraftCard(
-            recoveryMarker,
-            async () => {
-              if (checkoutFocus.current !== focus) throw new OrderReconciliationRequired();
+            await voidDraftCard(
+              recoveryMarker,
+              async () => {
+                if (checkoutFocus.current !== focus) throw new OrderReconciliationRequired();
                 await confirmRemoval(tender.caspit_uid, async (originalUid) => {
                   const answer = reservation?.terminal
                     ? await reservation.terminal.cancel(originalUid, tender.amount)
                     : await paymentService.void({
-                  originalUid,
-                  xfield: shortenXfield(`${draftOrderId}-v-${tender.id}`),
-                  amount: tender.amount,
-                  creditTerms: '1',
-                  tranType: '1',
-                  });
+                        originalUid,
+                        xfield: shortenXfield(`${draftOrderId}-v-${tender.id}`),
+                        amount: tender.amount,
+                        creditTerms: '1',
+                        tranType: '1',
+                      });
                   if (reservation) await reservation.confirm(answer);
                   return answer;
                 });
-              if (tender.caspit_uid) await cardJournal.clearedVoid(draftOrderId, tender.caspit_uid);
-            },
-            () => {
-              if (checkoutFocus.current !== focus) throw new OrderReconciliationRequired();
-              commit(() => removeTender(tender.id));
-            },
-          );
-        });
+                if (tender.caspit_uid) await cardJournal.clearedVoid(draftOrderId, tender.caspit_uid);
+              },
+              () => {
+                if (checkoutFocus.current !== focus) throw new OrderReconciliationRequired();
+                commit(() => removeTender(tender.id));
+              },
+            );
+          },
+        );
       } catch (error) {
         void refreshPendingCompletion();
         if (checkoutFocus.current !== focus) return;
@@ -779,13 +886,25 @@ function LiveCheckout() {
           review.current = true;
           Alert.alert('Void not confirmed', 'Check the order and terminal before taking another payment.');
         } else {
-          Alert.alert('Payment removal unavailable', error instanceof Error ? error.message : 'Check the cart and try again.');
+          Alert.alert(
+            'Payment removal unavailable',
+            error instanceof Error ? error.message : 'Check the cart and try again.',
+          );
         }
       } finally {
         removing.current = false;
       }
     },
-    [claim, demoSession, draftOrderId, tenders, removeTender, checkoutSubmitter, completingDraft, refreshPendingCompletion],
+    [
+      claim,
+      demoSession,
+      draftOrderId,
+      tenders,
+      removeTender,
+      checkoutSubmitter,
+      completingDraft,
+      refreshPendingCompletion,
+    ],
   );
 
   const dismissAddFailure = React.useCallback(() => {
@@ -796,13 +915,15 @@ function LiveCheckout() {
   const handleCompleteSale = React.useCallback(async () => {
     if (review.current) return requireReview();
     const focus = checkoutFocus.current;
-    if (!focus || !pricesReady || !cart || !isSettled || tenderCurrencyError || charging.current || removing.current) return;
+    if (!focus || !pricesReady || !cart || !isSettled || tenderCurrencyError || charging.current || removing.current)
+      return;
     const tenderPayload = tenders.map(({ id: _id, ...rest }) => rest);
     const result = await submitWithCashDrawer(
-      () => checkoutSubmitter.submit(
-        () => completeOrder.mutateAsync({ cart, tenders: tenderPayload, shippingOptionId, demoSession }),
-        tenders,
-      ),
+      () =>
+        checkoutSubmitter.submit(
+          () => completeOrder.mutateAsync({ cart, tenders: tenderPayload, shippingOptionId, demoSession }),
+          tenders,
+        ),
       tenders,
       () => checkoutFocus.current === focus,
       () => hardwareService.openCashDrawer(() => checkoutFocus.current === focus),
@@ -816,10 +937,10 @@ function LiveCheckout() {
 
     setReceiptPrintState('printing');
     await finishCheckoutReceiptPrint(() =>
-      linkedLab ? Promise.reject(new Error('Simulated printer offline')) : hardwareService.printReceipt(buildReceiptData(tenders)),
-    ).then(
-      setReceiptPrintState,
-    );
+      linkedLab
+        ? Promise.reject(new Error('Simulated printer offline'))
+        : hardwareService.printReceipt(buildReceiptData(tenders)),
+    ).then(setReceiptPrintState);
   }, [
     linkedLab,
     reviewStore,
@@ -856,15 +977,15 @@ function LiveCheckout() {
     completeOrder.error,
     recovery,
   );
-  const reportedOrderId = completeOrder.error instanceof OrderReconciliationRequired
-    ? completeOrder.error.orderId
-    : undefined;
-  const reconciliationOrderId = reportedOrderId ?? pendingCompletion.data?.orderId ??
-    (isDraftOrder ? undefined : draftOrder.data?.id);
+  const reportedOrderId =
+    completeOrder.error instanceof OrderReconciliationRequired ? completeOrder.error.orderId : undefined;
+  const reconciliationOrderId =
+    reportedOrderId ?? pendingCompletion.data?.orderId ?? (isDraftOrder ? undefined : draftOrder.data?.id);
   const serverOrderStatus = useReconciliationOrderStatus(
     completionPresentation === 'reconcile' ? reconciliationOrderId : undefined,
   );
-  const tendersPosted = pendingCompletion.data?.tendersPosted ||
+  const tendersPosted =
+    pendingCompletion.data?.tendersPosted ||
     (completeOrder.error instanceof OrderReconciliationRequired && completeOrder.error.tendersPosted);
   const reconciliationMessage = tendersPosted
     ? 'Payment recording was acknowledged, but order completion is unconfirmed. Check the order before taking another payment.'
@@ -905,7 +1026,9 @@ function LiveCheckout() {
               <Button
                 variant="outline"
                 disabled={serverOrderStatus.isFetching || serverOrderStatus.isPaused}
-                onPress={() => { serverOrderStatus.refetch(); }}
+                onPress={() => {
+                  serverOrderStatus.refetch();
+                }}
               >
                 Refresh Medusa status
               </Button>
@@ -932,7 +1055,10 @@ function LiveCheckout() {
             Failed to load cart
           </InfoBanner>
           <Button
-            onPress={() => { draftOrder.refetch(); settings.refetch(); }}
+            onPress={() => {
+              draftOrder.refetch();
+              settings.refetch();
+            }}
             isPending={draftOrder.isRefetching || settings.isRefetching}
             variant="outline"
           >
@@ -956,13 +1082,15 @@ function LiveCheckout() {
           <Button variant="outline" className="flex-1" onPress={() => router.back()}>
             Back to Cart
           </Button>
-          <Button className="flex-1" disabled>Pay</Button>
+          <Button className="flex-1" disabled>
+            Pay
+          </Button>
         </View>
       </Layout>
     );
   }
 
-  const promotionItems: (TPromotionItem)[] = (addedPromotions.data?.promotions ?? []).map((p) => ({
+  const promotionItems: TPromotionItem[] = (addedPromotions.data?.promotions ?? []).map((p) => ({
     ...p,
     discount_amount:
       draftOrder.data?.items
@@ -973,24 +1101,23 @@ function LiveCheckout() {
   return (
     <>
       {/* Two-panel landscape layout */}
-      <View className="flex-1 flex-row bg-gray-100 gap-4 p-4">
-
+      <View className="flex-1 flex-row gap-4 bg-gray-100 p-4">
         {/* ── Left panel: cart items ── */}
-        <View className="flex-1 rounded-2xl bg-white overflow-hidden">
-          <View className="px-5 pt-5 pb-3">
+        <View className="flex-1 overflow-hidden rounded-2xl bg-white">
+          <View className="px-5 pb-3 pt-5">
             <Text className="text-2xl">Order Items</Text>
           </View>
           <FlashList
             data={draftOrder.data.items}
             extraData={updating}
             renderItem={renderItem}
-            ItemSeparatorComponent={() => <View className="h-px mx-5 bg-gray-200" />}
+            ItemSeparatorComponent={() => <View className="mx-5 h-px bg-gray-200" />}
             contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 20 }}
           />
         </View>
 
         {/* ── Right panel: invoice + payment ── */}
-        <View className="w-[42%] rounded-2xl bg-white overflow-hidden">
+        <View className="w-[42%] overflow-hidden rounded-2xl bg-white">
           {addState === 'verifying' ? (
             <View className="flex-1 items-center justify-center gap-4 px-6">
               <ActivityIndicator size="large" />
@@ -999,7 +1126,10 @@ function LiveCheckout() {
               </Text>
             </View>
           ) : addState === 'charging' ? (
-            <ChargingOverlay amount={fmt(chargingAmount)} onCancel={() => Alert.alert('Waiting for terminal confirmation')} />
+            <ChargingOverlay
+              amount={fmt(chargingAmount)}
+              onCancel={() => Alert.alert('Waiting for terminal confirmation')}
+            />
           ) : addState === 'failed' ? (
             <FailedOverlay
               error={addError}
@@ -1029,9 +1159,7 @@ function LiveCheckout() {
                       <Text className="text-xs text-gray-400">
                         Fulfillment {selectedShippingOption ? '' : '(optional)'}
                       </Text>
-                      <Text className="text-sm">
-                        {selectedShippingOption?.name ?? 'In-store pickup'}
-                      </Text>
+                      <Text className="text-sm">{selectedShippingOption?.name ?? 'In-store pickup'}</Text>
                     </View>
                   </View>
                   <ChevronDown size={18} />
@@ -1044,23 +1172,25 @@ function LiveCheckout() {
                 disabled={!pricesReady}
                 isAddingPromotion={addPromotion.isPending}
               />
-              {pricesReady && promotionItems.map((p) => (
-                <PromotionItem
-                  key={p.id}
-                  item={p}
-                  onRemove={async (item) => {
-                    if (item.code) await removePromotion.mutateAsync(item.code).catch(() => {});
-                  }}
-                  currencyCode={currencyCode}
-                />
-              ))}
+              {pricesReady &&
+                promotionItems.map((p) => (
+                  <PromotionItem
+                    key={p.id}
+                    item={p}
+                    onRemove={async (item) => {
+                      if (item.code) await removePromotion.mutateAsync(item.code).catch(() => {});
+                    }}
+                    currencyCode={currencyCode}
+                  />
+                ))}
 
               <View className="mt-4 gap-2 border-t border-gray-200 pt-4">
                 {cartChanged && isDraftOrder ? (
-                <InfoBanner colorScheme="error">
-                  Cart changed after payment started. Review existing payments before taking more or completing the sale.
-                </InfoBanner>
-              ) : !updating && !pricesMatch && isDraftOrder ? (
+                  <InfoBanner colorScheme="error">
+                    Cart changed after payment started. Review existing payments before taking more or completing the
+                    sale.
+                  </InfoBanner>
+                ) : !updating && !pricesMatch && isDraftOrder ? (
                   <Pressable
                     accessibilityRole="button"
                     onPress={() => {
@@ -1137,7 +1267,7 @@ function LiveCheckout() {
                   <View className="mt-5 flex-row gap-3">
                     <Pressable
                       onPress={() => setSelectedMethod('card')}
-                      className={`flex-1 items-center justify-center rounded-xl border py-4 gap-1 ${
+                      className={`flex-1 items-center justify-center gap-1 rounded-xl border py-4 ${
                         selectedMethod === 'card' ? 'border-black bg-gray-100' : 'border-gray-200'
                       }`}
                     >
@@ -1146,7 +1276,7 @@ function LiveCheckout() {
                     </Pressable>
                     <Pressable
                       onPress={() => setSelectedMethod('cash')}
-                      className={`flex-1 items-center justify-center rounded-xl border py-4 gap-1 ${
+                      className={`flex-1 items-center justify-center gap-1 rounded-xl border py-4 ${
                         selectedMethod === 'cash' ? 'border-black bg-gray-100' : 'border-gray-200'
                       }`}
                     >
@@ -1165,9 +1295,13 @@ function LiveCheckout() {
                       className="rounded-xl border border-gray-200 px-4 py-3 text-base"
                     />
                     {amountInput.trim() && remaining > 0 && requestedAmount <= 0 ? (
-                      <Text className="mt-1 text-error-500">Enter a positive amount with up to two decimal places.</Text>
+                      <Text className="mt-1 text-error-500">
+                        Enter a positive amount with up to two decimal places.
+                      </Text>
                     ) : null}
-                    {addTenderCurrencyError ? <Text className="mt-1 text-error-500">{addTenderCurrencyError}</Text> : null}
+                    {addTenderCurrencyError ? (
+                      <Text className="mt-1 text-error-500">{addTenderCurrencyError}</Text>
+                    ) : null}
                   </View>
                 </>
               )}
@@ -1178,7 +1312,9 @@ function LiveCheckout() {
                 </Text>
               )}
               {/* CTA: Add tender (while settling) → Complete sale (once settled) */}
-              {isSettled && tenderCurrencyError ? <Text className="mt-2 text-error-500">{tenderCurrencyError}</Text> : null}
+              {isSettled && tenderCurrencyError ? (
+                <Text className="mt-2 text-error-500">{tenderCurrencyError}</Text>
+              ) : null}
               <View className="mt-4 flex-row gap-3">
                 <Button
                   variant="outline"
@@ -1192,7 +1328,9 @@ function LiveCheckout() {
                   <Button
                     className="flex-1"
                     onPress={handleCompleteSale}
-                    disabled={claimBlocked || !isDraftOrder || !pricesReady || completeOrder.isPending || !!tenderCurrencyError}
+                    disabled={
+                      claimBlocked || !isDraftOrder || !pricesReady || completeOrder.isPending || !!tenderCurrencyError
+                    }
                     isPending={completeOrder.isPending}
                   >
                     Complete sale
@@ -1201,7 +1339,14 @@ function LiveCheckout() {
                   <Button
                     className="flex-1"
                     onPress={handleAddTender}
-                    disabled={claimBlocked || !isDraftOrder || !pricesReady || completeOrder.isPending || !!addTenderCurrencyError || requestedAmount <= 0}
+                    disabled={
+                      claimBlocked ||
+                      !isDraftOrder ||
+                      !pricesReady ||
+                      completeOrder.isPending ||
+                      !!addTenderCurrencyError ||
+                      requestedAmount <= 0
+                    }
                   >
                     Add {selectedMethod === 'cash' ? 'cash' : 'card'}
                   </Button>
@@ -1234,9 +1379,7 @@ function LiveCheckout() {
             <View className="flex-row items-center gap-3">
               <Text className="text-xl">🏬</Text>
               <View>
-                <Text className={`text-sm ${!shippingOptionId ? 'font-medium' : ''}`}>
-                  In-store pickup
-                </Text>
+                <Text className={`text-sm ${!shippingOptionId ? 'font-medium' : ''}`}>In-store pickup</Text>
                 <Text className="text-xs text-gray-400">Customer takes items now</Text>
               </View>
             </View>
@@ -1281,15 +1424,25 @@ function LiveCheckout() {
           The order has been placed successfully. You can track the order status on Orders screen.
         </InfoBanner>
         {receiptPrintState === 'printing' ? (
-          <Text className="mb-4" accessibilityLiveRegion="polite">Waiting for the receipt printer…</Text>
+          <Text className="mb-4" accessibilityLiveRegion="polite">
+            Waiting for the receipt printer…
+          </Text>
         ) : null}
         {receiptPrintState === 'failed' && linkedLab ? (
-          <DemoPrinter key={draftOrderId} source={{
-            sale: draftOrderId, clerk: user.id, location: site ?? '', customer: draftOrder.data.customer_id ?? '', amount: orderTotalAgorot,
-          }} />
+          <DemoPrinter
+            key={draftOrderId}
+            source={{
+              sale: draftOrderId,
+              clerk: user.id,
+              location: site ?? '',
+              customer: draftOrder.data.customer_id ?? '',
+              amount: orderTotalAgorot,
+            }}
+          />
         ) : receiptPrintState === 'failed' ? (
           <InfoBanner colorScheme="error" className="mb-4">
-            Receipt printing could not be confirmed. Check the printer and use Orders to find the completed sale. Do not take payment again.
+            Receipt printing could not be confirmed. Check the printer and use Orders to find the completed sale. Do not
+            take payment again.
           </InfoBanner>
         ) : null}
         {!isDraftOrder && (

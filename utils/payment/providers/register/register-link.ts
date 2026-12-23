@@ -112,7 +112,9 @@ export function reservedTerminal(input: Command, io: RegisterTransport, timeout 
   }
   return {
     charge: async ({ amount, orderId }: { amount: number; orderId: string }) =>
-      cmd.operation === 'take' && amount === cmd.amount && orderId===cmd.attempt.replace(/-/g,'').slice(-19) ? dispatch() : uncertain(),
+      cmd.operation === 'take' && amount === cmd.amount && orderId === cmd.attempt.replace(/-/g, '').slice(-19)
+        ? dispatch()
+        : uncertain(),
     cancel: async (original: string, amount: number) =>
       cmd.operation === 'remove' && original === cmd.original && amount === cmd.amount ? dispatch() : uncertain(),
     // The journal must not recover one reservation using another reservation's status.
