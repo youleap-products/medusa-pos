@@ -1,6 +1,8 @@
+import { DemoReviewPanel } from '@/components/DemoReviewPanel';
+import { demoReview, type DemoReview } from '@/utils/payment/demo-review';
+import { kv } from '@/utils/storage/kv';
 import { previewTip } from '@/utils/payment/tipPreview';
 import { confirmRemoval, finishCheckoutReceiptPrint, submitWithCashDrawer } from '@/utils/payment/safety';
-import { Alert } from 'react-native';
 import { useCustomers } from '@/api/hooks/customers';
 import { useReconciliationOrderStatus } from '@/api/hooks/orders';
 import {
@@ -63,7 +65,7 @@ import { FlashList, ListRenderItem } from '@shopify/flash-list';
 import { useIsMutating } from '@tanstack/react-query';
 import { router, useFocusEffect, useLocalSearchParams, usePathname } from 'expo-router';
 import React from 'react';
-import { ActivityIndicator, Image, Pressable, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, Pressable, ScrollView, TextInput, TouchableOpacity, View } from 'react-native';
 import * as z from 'zod/v4';
 
 type AddTenderState = 'idle' | 'verifying' | 'charging' | 'failed';
@@ -391,9 +393,28 @@ function LiveCheckout() {
   const { draftOrderId } = useLocalSearchParams<{ draftOrderId: string }>();
   const settings = useSettings();
   const sdk = useMedusaSdk();
-  const { medusaUrl } = useAuthenticated();
+  const { medusaUrl, user } = useAuthenticated();
   const localLab = allowDemoDelivery(simulatedTerminal, process.env.EXPO_PUBLIC_POS_PICKUP_LAB, medusaUrl);
-  const demoSession = React.useMemo(() => localLab && draftOrderId ? uuid.v4() : undefined, [localLab, draftOrderId]);
+  const site = settings.data?.stock_location?.id;
+  const reviewStore = React.useMemo(
+    () =>
+      localLab && draftOrderId && site
+        ? demoReview(kv, { origin: medusaUrl, draft: draftOrderId, clerk: user.id, location: site })
+        : undefined,
+    [localLab, medusaUrl, draftOrderId, user.id, site],
+  );
+  const demoSession = React.useMemo(() => (reviewStore ? uuid.v4() : undefined), [reviewStore]);
+  const [gate, setGate] = React.useState<{ store: DemoReview; blocked: boolean }>();
+  React.useEffect(() => {
+    if (!reviewStore) return;
+    let current = true;
+    void reviewStore.blocked().then((blocked) => {
+      if (current) setGate({ store: reviewStore, blocked });
+    });
+    return () => {
+      current = false;
+    };
+  }, [reviewStore]);
   const [claimBlocked, setClaimBlocked] = React.useState(false);
   const draftOrder = useDraftOrderOrOrder(draftOrderId);
   const currentDraftOrder = useCurrentDraftOrder();
@@ -528,29 +549,50 @@ function LiveCheckout() {
 
   const claim = React.useCallback(
     async (operation: 'take' | 'remove', tender: Pick<Tender, 'method' | 'amount' | 'demoRef' | 'caspit_uid'>) => {
-    if (!demoSession) return;
+      if (!demoSession || !reviewStore) throw new OrderReconciliationRequired();
+      const attempt = uuid.v4();
+      const lookup = uuid.v4();
+      try {
+        await reviewStore.remember(attempt, lookup, operation, tender.method, tender.amount);
+      } catch {
+        setGate({ store: reviewStore, blocked: true });
+        throw new OrderReconciliationRequired();
+      }
       const reserved = await requestDemoClaim(
-      body => sdk.client.fetch('/admin/orders/' + draftOrderId + '/pos-demo-claim', { method: 'POST', body }),
-        { draft: draftOrderId, session: demoSession, location: settings.data?.stock_location?.id },
-        uuid.v4(),
+        async (body) => {
+          const reserving = body.phase === 'reserve';
+          const response = await sdk.client.fetch<{ recoverable?: boolean }>(
+            '/admin/orders/' + draftOrderId + '/pos-demo-claim',
+            { method: 'POST', body: reserving ? { ...body, lookup } : body },
+          );
+          if (reserving && response?.recoverable !== true) throw new OrderReconciliationRequired();
+          return response;
+        },
+        { draft: draftOrderId, session: demoSession, location: site },
+        attempt,
         tenders,
         operation,
         tender,
-    );
+      );
       if (!reserved) {
-      setClaimBlocked(true);
-      throw new OrderReconciliationRequired();
-    }
+        setClaimBlocked(true);
+        throw new OrderReconciliationRequired();
+      }
       return {
         ref: reserved.ref,
         confirm: async (result: Parameters<typeof reserved.report>[0]) => {
           if (!(await reserved.report(result))) {
             setClaimBlocked(true);
+            setGate({ store: reviewStore, blocked: true });
             throw new OrderReconciliationRequired();
           }
+          const empty = result.success ? operation === 'remove' && tenders.length === 1 : tenders.length === 0;
+          if (empty) await reviewStore.clear();
         },
       };
-  }, [demoSession, draftOrderId, sdk, settings.data?.stock_location?.id, tenders]);
+    },
+    [demoSession, draftOrderId, sdk, site, reviewStore, tenders],
+  );
 
   const handleAddTender = React.useCallback(async () => {
     const focus = checkoutFocus.current;
@@ -732,15 +774,30 @@ function LiveCheckout() {
       () => checkoutFocus.current === focus,
       () => hardwareService.openCashDrawer(() => checkoutFocus.current === focus),
     );
-    if (result === 'skipped' || checkoutFocus.current !== focus) return;
+    if (result === 'skipped') return;
+    if (reviewStore) await reviewStore.clear().catch(() => {});
+    if (checkoutFocus.current !== focus) return;
     if (result === 'drawer-unconfirmed') {
       Alert.alert('Sale confirmed', 'Check the cash drawer. Do not take payment again.');
     }
 
     setReceiptPrintState('printing');
-    await finishCheckoutReceiptPrint(() => hardwareService.printReceipt(buildReceiptData(tenders)))
-      .then(setReceiptPrintState);
-  }, [demoSession, pricesReady, cart, isSettled, tenderCurrencyError, tenders, shippingOptionId, checkoutSubmitter, completeOrder, buildReceiptData]);
+    await finishCheckoutReceiptPrint(() => hardwareService.printReceipt(buildReceiptData(tenders))).then(
+      setReceiptPrintState,
+    );
+  }, [
+    reviewStore,
+    demoSession,
+    pricesReady,
+    cart,
+    isSettled,
+    tenderCurrencyError,
+    tenders,
+    shippingOptionId,
+    checkoutSubmitter,
+    completeOrder,
+    buildReceiptData,
+  ]);
 
   const renderItem = React.useCallback<ListRenderItem<AdminOrderLineItem>>(
     ({ item }) => <DraftOrderItem item={item} currency={currencyCode} updating={updating} />,
@@ -748,11 +805,15 @@ function LiveCheckout() {
   );
 
   const isDraftOrder = draftOrder.data?.status === 'draft';
-  const recovery = draftOrderId && (completingDraft || pendingCompletion.isPending || pendingCompletion.isFetching)
-    ? 'checking'
-    : pendingCompletion.data || pendingCompletion.isError
-      ? 'blocked'
-      : 'clear';
+  const checkingReview =
+    localLab && ((!reviewStore && settings.isLoading) || (reviewStore && gate?.store !== reviewStore));
+  const reviewBlocked = localLab && (!reviewStore || gate?.blocked);
+  const recovery =
+    draftOrderId && (checkingReview || completingDraft || pendingCompletion.isPending || pendingCompletion.isFetching)
+      ? 'checking'
+      : reviewBlocked || pendingCompletion.data || pendingCompletion.isError
+        ? 'blocked'
+        : 'clear';
   const completionPresentation = getOrderCompletionPresentation(
     draftOrder.data && isDraftOrder,
     completeOrder.status,
@@ -779,10 +840,17 @@ function LiveCheckout() {
     return (
       <Layout>
         <Text className="text-4xl">Check payment status</Text>
-        <View className="flex-1 items-center justify-center gap-4">
-          <InfoBanner colorScheme="error">
-            {reconciliationMessage}
-          </InfoBanner>
+        <ScrollView
+          contentContainerStyle={{
+            flexGrow: 1,
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 14,
+            paddingVertical: 12,
+          }}
+        >
+          <InfoBanner colorScheme="error">{reconciliationMessage}</InfoBanner>
+          {reviewStore && <DemoReviewPanel review={reviewStore} />}
           {reconciliationOrderId ? (
             <View className="items-center gap-2">
               <Text selectable>Order ID: {reconciliationOrderId}</Text>
@@ -812,7 +880,7 @@ function LiveCheckout() {
           <Button variant="outline" onPress={() => router.replace('/orders')}>
             View orders
           </Button>
-        </View>
+        </ScrollView>
       </Layout>
     );
   }

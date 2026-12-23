@@ -1,3 +1,9 @@
+import { useAuthenticated } from '@/contexts/auth';
+import { demoReview } from '@/utils/payment/demo-review';
+import { kv } from '@/utils/storage/kv';
+import { draftOrderStorage } from '@/utils/storage';
+import { simulatedTerminal } from '@/utils/payment/terminal-setup';
+import { allowDemoDelivery } from '@/utils/fulfillment/demo-delivery';
 import {
   useCancelDraftOrder,
   useCurrentDraftOrder,
@@ -20,7 +26,7 @@ import { AdminOrderLineItem } from '@medusajs/types';
 import type { FlashListRef } from '@shopify/flash-list';
 import { FlashList, ListRenderItem } from '@shopify/flash-list';
 import { useIsMutating, useQuery } from '@tanstack/react-query';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import * as React from 'react';
 import { Image, Pressable, View } from 'react-native';
 import Animated, { SequencedTransition, SlideOutLeft } from 'react-native-reanimated';
@@ -94,6 +100,36 @@ export default function CartScreen() {
   const settings = useSettings();
   const draftOrder = useCurrentDraftOrder();
   const checkoutRecovery = useQuery(currentCheckoutRecoveryQuery);
+  const { medusaUrl, user } = useAuthenticated();
+  const localLab = allowDemoDelivery(simulatedTerminal, process.env.EXPO_PUBLIC_POS_PICKUP_LAB, medusaUrl);
+  const site = settings.data?.stock_location?.id;
+  const [savedDraft, setSavedDraft] = React.useState<string | null>();
+  useFocusEffect(
+    React.useCallback(() => {
+      if (!localLab) return;
+      let current = true;
+      setSavedDraft(undefined);
+      void draftOrderStorage
+        .get()
+        .then(async (draft) => {
+          const blocked =
+            draft &&
+            (await demoReview(kv, {
+              origin: medusaUrl,
+              draft,
+              clerk: user.id,
+              location: site ?? '',
+            }).blocked());
+          if (current) setSavedDraft(blocked ? draft : null);
+        })
+        .catch(() => {
+          if (current) setSavedDraft(null);
+        });
+      return () => {
+        current = false;
+      };
+    }, [localLab, medusaUrl, user.id, site]),
+  );
   const cancelDraftOrder = useCancelDraftOrder();
   const updateDraftOrderItem = useUpdateDraftOrderItem();
   const isUpdatingDraftOrder = useIsMutating({ mutationKey: ['draft-order'], exact: false });
@@ -114,17 +150,16 @@ export default function CartScreen() {
     settings.data?.region?.currency_code;
   const updating = draftOrder.isFetching || isUpdatingDraftOrder > 0;
   const renderItem = React.useCallback<ListRenderItem<AdminOrderLineItem>>(
-    ({ item }) => (
-      <DraftOrderItem item={item} onRemove={onItemRemove} currency={currencyCode} updating={updating} />
-    ),
+    ({ item }) => <DraftOrderItem item={item} onRemove={onItemRemove} currency={currencyCode} updating={updating} />,
     [onItemRemove, currencyCode, updating],
   );
 
   const keyExtractor = React.useCallback((item: AdminOrderLineItem) => item.id, []);
 
-  if (checkoutRecovery.isPending || checkoutRecovery.isFetching) return <CartSkeleton />;
+  if ((localLab && savedDraft === undefined) || checkoutRecovery.isPending || checkoutRecovery.isFetching)
+    return <CartSkeleton />;
 
-  const recoveryDraftId = checkoutRecovery.data;
+  const recoveryDraftId = checkoutRecovery.data ?? (localLab ? savedDraft : null);
   if (recoveryDraftId) {
     return (
       <Layout className="pb-6">
