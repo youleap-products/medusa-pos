@@ -1,3 +1,6 @@
+import SitePanel from '@/components/lab/SitePanel';
+import HandoffPanel from '@/components/lab/HandoffPanel';
+import MigrationPanel from '@/components/lab/MigrationPanel';
 import { useProducts } from '@/api/hooks/products';
 import { CircleAlert } from '@/components/icons/circle-alert';
 import { SearchInput } from '@/components/SearchInput';
@@ -134,6 +137,13 @@ export default function ProductsScreen() {
 
   return (
     <Layout className="gap-6">
+      {process.env.EXPO_PUBLIC_POS_SUITE === '1' && (
+        <View className="flex-row flex-wrap items-center gap-2">
+          <SitePanel />
+          <HandoffPanel />
+          <MigrationPanel />
+        </View>
+      )}
       <SearchInput value={searchQuery} onChangeText={setSearchQuery} placeholder="Search products..." />
 
       <FlashList

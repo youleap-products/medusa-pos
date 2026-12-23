@@ -125,6 +125,15 @@ export const draftOrderStorage = {
   set(id: string): Promise<void> {
     return writeDraftPointer(() => kv.set(KEYS.DRAFT_ORDER_ID, id));
   },
+  setIfEmpty(id: string): Promise<void> {
+    return writeDraftPointer(async () => {
+      if (!id || id.trim() !== id) throw new Error('Invalid draft.');
+      const current = await kv.get(KEYS.DRAFT_ORDER_ID);
+      if (current !== null && current !== id) throw new Error('Draft already exists.');
+      if (current === null) await kv.set(KEYS.DRAFT_ORDER_ID, id);
+      if ((await kv.get(KEYS.DRAFT_ORDER_ID)) !== id) throw new Error('Could not verify the cart.');
+    });
+  },
   clear(): Promise<void> {
     return writeDraftPointer(() => kv.delete(KEYS.DRAFT_ORDER_ID));
   },

@@ -1,3 +1,4 @@
+import { ManagerRemoval } from '@/components/lab/ManagerRemoval';
 import { DemoPrinter } from '@/components/lab/DemoPrinter';
 import { reservedTerminal, simulator } from '@/utils/payment/providers/register/register-link';
 import { attemptGuard } from '@/utils/payment/attempts';
@@ -425,6 +426,7 @@ function LiveCheckout() {
   const localLab = allowDemoDelivery(simulatedTerminal, process.env.EXPO_PUBLIC_POS_PICKUP_LAB, medusaUrl);
   const linkRequested = process.env.EXPO_PUBLIC_POS_REGISTER_LINK === '1';
   const linkedLab = localLab && linkRequested;
+  const managerLab = linkedLab && process.env.EXPO_PUBLIC_POS_MANAGER_LAB === '1';
   const site = settings.data?.stock_location?.id;
   const reviewStore = React.useMemo(
     () =>
@@ -576,11 +578,17 @@ function LiveCheckout() {
   const review = React.useRef(false);
   const removing = React.useRef(false);
   const checkoutFocus = React.useRef<symbol | undefined>(undefined);
+  const [managerTarget, setManagerTarget] = React.useState<{
+    tender: Tender;
+    focus: symbol;
+    session: string;
+  }>();
   useFocusEffect(
     React.useCallback(() => {
       checkoutFocus.current = Symbol(draftOrderId);
       return () => {
         checkoutFocus.current = undefined;
+        setManagerTarget(undefined);
       };
     }, [draftOrderId]),
   );
@@ -590,7 +598,11 @@ function LiveCheckout() {
   };
 
   const claim = React.useCallback(
-    async (operation: 'take' | 'remove', tender: Pick<Tender, 'method' | 'amount' | 'demoRef' | 'caspit_uid'>) => {
+    async (
+      operation: 'take' | 'remove',
+      tender: Pick<Tender, 'method' | 'amount' | 'demoRef' | 'caspit_uid'>,
+      manager?: string,
+    ) => {
       if (!demoSession || !reviewStore) throw new OrderReconciliationRequired();
       const attempt = uuid.v4();
       const lookup = uuid.v4();
@@ -609,15 +621,19 @@ function LiveCheckout() {
           const reserving = body.phase === 'reserve';
           const response = await sdk.client.fetch<{
             recoverable?: boolean;
+            manager?: string;
             terminal?: string;
             clerk?: string;
             customer?: string;
             shift?: string;
           }>('/admin/orders/' + draftOrderId + '/pos-demo-claim', {
             method: 'POST',
-            body: reserving ? { ...body, lookup, ...(linked ? { terminal: simulator } : {}) } : body,
+            body: reserving
+              ? { ...body, lookup, ...(linked ? { terminal: simulator } : {}), ...(manager ? { manager } : {}) }
+              : body,
           });
-          if (reserving && response?.recoverable !== true) throw new OrderReconciliationRequired();
+          if (reserving && (response?.recoverable !== true || response.manager !== manager))
+            throw new OrderReconciliationRequired();
           if (reserving && linked) {
             if (
               response.terminal !== simulator ||
@@ -830,11 +846,16 @@ function LiveCheckout() {
   ]);
 
   const handleRemoveTender = React.useCallback(
-    async (tender: Tender) => {
+    async (tender: Tender, manager?: string) => {
       const focus = checkoutFocus.current;
       if (!draftOrderId || !focus) return;
       if (review.current) return requireReview();
       if (checkoutSubmitter.blocksTenderChanges() || charging.current || removing.current || completingDraft) return;
+      if (managerLab && tender.method === 'card' && !manager) {
+        if (!demoSession || !site || !cart?.customer_id || !tender.demoRef) return requireReview();
+        setManagerTarget({ tender, focus, session: demoSession });
+        return;
+      }
       removing.current = true;
       try {
         const recoveryMarker = orderCompletionStorage(draftOrderId);
@@ -844,7 +865,7 @@ function LiveCheckout() {
           tenders,
           async (commit) => {
             if (checkoutFocus.current !== focus) return;
-            const reservation = demoSession ? await claim('remove', tender) : undefined;
+            const reservation = demoSession ? await claim('remove', tender, manager) : undefined;
             if (checkoutFocus.current !== focus) throw new OrderReconciliationRequired();
             if (tender.method === 'cash') {
               if (reservation) await reservation.confirm({ success: true });
@@ -901,6 +922,9 @@ function LiveCheckout() {
       draftOrderId,
       tenders,
       removeTender,
+      managerLab,
+      site,
+      cart?.customer_id,
       checkoutSubmitter,
       completingDraft,
       refreshPendingCompletion,
@@ -1356,6 +1380,38 @@ function LiveCheckout() {
           )}
         </View>
       </View>
+
+      {managerLab &&
+        managerTarget &&
+        managerTarget.focus === checkoutFocus.current &&
+        managerTarget.session === demoSession &&
+        managerTarget.tender.demoRef &&
+        site &&
+        cart?.customer_id && (
+          <ManagerRemoval
+            key={managerTarget.tender.id}
+            context={{
+              draft: draftOrderId,
+              location: site,
+              clerk: user.id,
+              customer: cart.customer_id,
+              ref: managerTarget.tender.demoRef,
+              amount: managerTarget.tender.amount,
+            }}
+            send={(body) =>
+              sdk.client.fetch('/admin/orders/' + draftOrderId + '/pos-demo-manager', {
+                method: 'POST',
+                headers: { 'X-Pos-Demo-Session': managerTarget.session },
+                body,
+              })
+            }
+            onClose={() => setManagerTarget(undefined)}
+            onApproved={(id) => {
+              setManagerTarget(undefined);
+              if (checkoutFocus.current === managerTarget.focus) void handleRemoveTender(managerTarget.tender, id);
+            }}
+          />
+        )}
 
       {/* Shipping option picker — centered Dialog avoids being clipped by the
           Android system nav bar that the bottom-sheet variant ran into on
