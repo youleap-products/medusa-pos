@@ -39,11 +39,7 @@ export const authStorage = {
   },
 
   async clearAll(): Promise<void> {
-    await Promise.all([
-      kv.delete(KEYS.MEDUSA_URL),
-      kv.delete(KEYS.USER_EMAIL),
-      kv.delete(KEYS.API_KEY),
-    ]);
+    await Promise.all([kv.delete(KEYS.MEDUSA_URL), kv.delete(KEYS.USER_EMAIL), kv.delete(KEYS.API_KEY)]);
   },
 };
 
@@ -77,10 +73,7 @@ export const caspitStorage = {
   },
 
   async clear(): Promise<void> {
-    await Promise.all([
-      kv.delete(KEYS.CASPIT_TERMINAL_ID),
-      kv.delete(KEYS.CASPIT_VERIFIED),
-    ]);
+    await Promise.all([kv.delete(KEYS.CASPIT_TERMINAL_ID), kv.delete(KEYS.CASPIT_VERIFIED)]);
   },
 };
 
@@ -104,20 +97,14 @@ export const settingsStorage = {
 
   async save(partial: { sales_channel_id?: string; stock_location_id?: string; region_id?: string }): Promise<void> {
     await Promise.all([
-      partial.sales_channel_id !== undefined &&
-        kv.set(KEYS.SALES_CHANNEL_ID, partial.sales_channel_id),
-      partial.stock_location_id !== undefined &&
-        kv.set(KEYS.STOCK_LOCATION_ID, partial.stock_location_id),
+      partial.sales_channel_id !== undefined && kv.set(KEYS.SALES_CHANNEL_ID, partial.sales_channel_id),
+      partial.stock_location_id !== undefined && kv.set(KEYS.STOCK_LOCATION_ID, partial.stock_location_id),
       partial.region_id !== undefined && kv.set(KEYS.REGION_ID, partial.region_id),
     ]);
   },
 
   async clear(): Promise<void> {
-    await Promise.all([
-      kv.delete(KEYS.SALES_CHANNEL_ID),
-      kv.delete(KEYS.STOCK_LOCATION_ID),
-      kv.delete(KEYS.REGION_ID),
-    ]);
+    await Promise.all([kv.delete(KEYS.SALES_CHANNEL_ID), kv.delete(KEYS.STOCK_LOCATION_ID), kv.delete(KEYS.REGION_ID)]);
   },
 };
 
@@ -203,13 +190,21 @@ export const hardwareStorage = {
 // Keep unconfirmed demo attempts across logout and reconnect. Re-entry requires
 // a fresh server snapshot for this exact order and cashier before removal.
 export function demoRefundStorage(sale: string) {
+  return demoMovementStorage(sale, KEYS.POS_DEMO_REFUND);
+}
+
+export function demoReturnStorage(sale: string) {
+  return demoMovementStorage(sale, KEYS.POS_DEMO_RETURN);
+}
+
+function demoMovementStorage(sale: string, prefix: string) {
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(sale)) throw Error('Missing order identity');
-  const key = KEYS.POS_DEMO_REFUND + '.' + sale;
+  const key = prefix + '.' + sale;
   return {
     get: () => kv.get(key),
     save: (value: string) => kv.set(key, value),
     async clearIf(value: string) {
-      if ((await kv.get(key)) !== value) throw Error('Refund journal changed');
+      if ((await kv.get(key)) !== value) throw Error('Movement journal changed');
       await kv.delete(key);
     },
   };
