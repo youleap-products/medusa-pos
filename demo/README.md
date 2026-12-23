@@ -21,6 +21,19 @@ sudo -u posdemo bash -ec 'cd /opt/pos/store && /opt/pos-node/bin/node --no-warni
 * Medusa 2.25.2 מאזינה מקומית בפורט 9000 והעמדות בפורטים 8787 עד 8789 לפי הסדר צפון, מרכז ודרום. מכשיר פיזי לא יכול לגשת אליהם ישירות. הממשק הניהולי כבוי. חיבור מכשירים מחייב מסלול פרטי עם הזדהות והצפנה. אין לפתוח את הפורטים החוצה.
 * המפתח הניהולי מקנה הרשאות נרחבות בחנות הדמו ונשאר בקובץ מקומי פרטי. מתאם הקופות מוגבל לקריאת טיוטות ומיקומי מלאי. אין להעתיק מפתחות, קובצי סביבה, הסודות או היומנים למכשיר או לריפו. [פרטי ספקים בסביבת הבדיקות](../AWS-STAGING.md) נשמרים בנפרד. אין להשתמש בחשבונות או בנתוני לקוחות.
 
+## מכירה והחזרה דרך Medusa
+
+מריצים רק בחנות הבדיקות הייעודית לאחר הפעלת השירותים. ההתקנה עצמה אינה מפעילה מכירה. נדרשים 12 פריטים של DEMO-0001 בכל סניף לפני הרצה ראשונה. לקוח הבדיקה הוא מספר 0002. אין לשנות את נתוני התרחיש או להריץ טעינת נתונים במקביל.
+
+```sh
+sudo -u posdemo bash -ec 'cd /opt/pos/store && export PATH=/opt/pos-node/bin:/usr/bin:/bin MEDUSA_DISABLE_TELEMETRY=true POS_DEMO_SEED=yes POS_DEMO_CYCLE=yes && node node_modules/.bin/medusa exec ./src/scripts/cycle.ts'
+```
+
+1. נוצרת טיוטה נפרדת בצפון. קוד האימות של הקופה פונה לשער המקומי ומאמת את הסכום, הלקוח והשורה מול Medusa. שלוש טיוטות הבסיס נשמרות.
+2. כלי הבדיקה ממיר את אותה טיוטה להזמנה, רושם תשלום מדומה של 1,000 ₪ בספק הידני של Medusa ומוסר יחידה אחת. המלאי בצפון יורד ל־11. נבדקת התאמה בין תנועת ההזמנה לתשלום שנרשם.
+3. הכלי מבקש החזרה, מאשר קבלה בסניף ומזכה בספק הידני. נבדקים המלאי בשלושת הסניפים, התנועות הכספיות בסך 1,000 ו־1,000− ₪ והיעדר כפילויות. הפלט DEMO_BALANCED מציין שהבדיקות עברו. אין סליקה חיצונית, קבלה חשבונאית או עדכון בקופה פיזית.
+4. הרצה נוספת בודקת את אותה עסקה לפי מזהה קבוע ומחזירה repeat=true. נעילת PostgreSQL מגינה מפני שתי הרצות מקבילות של התרחיש. אם מופיעה שגיאת התאמה, יש לבדוק את הרשומות לפני המשך. אין לשנות את המזהה, למחוק את ההזמנה או להפעיל זיכוי ידני כדי לעקוף את הבדיקה.
+
 ## שחזור לצורכי פיתוח
 
 מייצרים תבנית בפקודה `node demo/build-stack.mjs > /tmp/pos-demo.json`. הסקריפט bootstrap.sh הוא קלט לתבנית, והוא מיועד רק לאתחול מכונה ריקה. אין להריץ אותו שוב על המופע הקיים. השירות משתמש ב־PostgreSQL מקומי, בדיסק מוצפן ובמנגנוני אירועים ונעילה בזיכרון. זו סביבת פיתוח חד־שרתית ללא זמינות גבוהה או גיבוי חיצוני.
@@ -30,6 +43,6 @@ sudo -u posdemo bash -ec 'cd /opt/pos/store && /opt/pos-node/bin/node --no-warni
 מכינים חבילה מרשימה מפורשת בשורש הריפו, מאמתים SHA-256 ומעבירים בתהליך פריסה פרטי דרך Systems Manager. מחלצים אל `/opt/pos` תוך שמירת מבנה התיקיות. מריצים `bash /opt/pos/demo/install.sh` כמנהל בזמן שהעמדות אינן בשימוש. הסקריפט מעדכן סכימה, טוען דמו, מתקין שירותים ומריץ אימות. מריצים את בדיקת התחרות בנפרד. בדיקת TypeScript של Medusa מתבצעת בנפרד בתיקיית store עם `node_modules/.bin/tsc --noEmit`.
 
 ```bash
-tar czf /tmp/pos-demo.tgz demo/{medusa-config.ts,tsconfig.json,seed.ts,catalog.ts,drafts.ts,verify.mjs,store-reader.mjs,lanes.mjs,race.mjs,install.sh} server/{medusa,gateway}.mjs scripts/hyp/persistentLedger.mjs utils/payment/{pilotLedger,stagingClient}.ts
+tar czf /tmp/pos-demo.tgz demo/{medusa-config.ts,tsconfig.json,seed.ts,catalog.ts,drafts.ts,cycle.ts,sale.ts,return.ts,reconcile.ts,checkout.mjs,verify.mjs,store-reader.mjs,lanes.mjs,race.mjs,install.sh} server/{medusa,gateway}.mjs scripts/hyp/persistentLedger.mjs utils/payment/{pilotLedger,stagingClient}.ts
 sha256sum /tmp/pos-demo.tgz
 ```
