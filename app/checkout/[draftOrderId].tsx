@@ -1,9 +1,11 @@
+import { previewTip } from '@/utils/payment/tipPreview';
 import { confirmRemoval, finishCheckoutReceiptPrint, submitWithCashDrawer } from '@/utils/payment/safety';
 import { Alert } from 'react-native';
 import { useCustomers } from '@/api/hooks/customers';
 import { useReconciliationOrderStatus } from '@/api/hooks/orders';
 import {
   DRAFT_ORDER_DEFAULT_CUSTOMER_EMAIL,
+  DRAFT_PRICE_FIELDS,
   useAddPromotion,
   useCompleteDraftOrder,
   useCurrentDraftOrder,
@@ -25,6 +27,7 @@ import { UserRoundPlus } from '@/components/icons/user-round-plus';
 import { X } from '@/components/icons/x';
 import { InfoBanner } from '@/components/InfoBanner';
 import { CheckoutSkeleton } from '@/components/skeletons/CheckoutSkeleton';
+import { LinePrice, PriceBreakdown } from '@/components/SourcePrice';
 import { SwipeableListItem } from '@/components/SwipeableListItem';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
@@ -43,8 +46,9 @@ import {
 import { cardJournal } from '@/utils/payment/card-journal';
 import { paymentService } from '@/utils/payment/PaymentService';
 import { getCaspitChargeCurrencyError } from '@/utils/payment/providers/caspit/caspit-xml';
-import { checkTenderDraft, getTenderCurrencyError, parseTenderAmount } from '@/utils/payment/tender-total';
+import { checkTenderDraft, getTenderCurrencyError, matchesTenderCart, parseTenderAmount, type TenderCart } from '@/utils/payment/tender-total';
 import { orderCompletionStorage } from '@/utils/storage';
+import { sameDraftPrice } from '@/utils/payment/source-price';
 import { shortenXfield } from '@/utils/payment/xfield';
 import { hardwareService } from '@/utils/hardware/HardwareService';
 import { formatDate } from '@/utils/date';
@@ -52,6 +56,7 @@ import { useTenders, type Tender, type TenderMethod } from '@/hooks/useTenders';
 import { useShippingOptions } from '@/api/hooks/shipping-options';
 import { AdminDraftOrder, AdminOrderLineItem, AdminPromotion } from '@medusajs/types';
 import { FlashList, ListRenderItem } from '@shopify/flash-list';
+import { useIsMutating } from '@tanstack/react-query';
 import { router, useFocusEffect, useLocalSearchParams, usePathname } from 'expo-router';
 import React from 'react';
 import { ActivityIndicator, Image, Pressable, TextInput, TouchableOpacity, View } from 'react-native';
@@ -67,9 +72,11 @@ interface PaymentError {
 
 // ─── Cart item (left panel) ───────────────────────────────────────────────────
 
-const DraftOrderItem: React.FC<{ item: AdminOrderLineItem }> = ({ item }) => {
-  const settings = useSettings();
-  const draftOrder = useCurrentDraftOrder();
+const DraftOrderItem: React.FC<{
+  item: AdminOrderLineItem;
+  currency?: string;
+  updating: boolean;
+}> = ({ item, currency, updating }) => {
   const thumbnail = item.thumbnail || item.product?.thumbnail || item.product?.images?.[0]?.url;
 
   return (
@@ -91,13 +98,7 @@ const DraftOrderItem: React.FC<{ item: AdminOrderLineItem }> = ({ item }) => {
         )}
         <Text className="text-sm text-gray-400">× {item.quantity}</Text>
       </View>
-      <Text className="ml-auto">
-        {(item.unit_price * item.quantity).toLocaleString('en-US', {
-          style: 'currency',
-          currency: draftOrder.data?.draft_order.region?.currency_code || settings.data?.region?.currency_code,
-          currencyDisplay: 'narrowSymbol',
-        })}
-      </Text>
+      <LinePrice item={item} currency={currency} updating={updating} />
     </View>
   );
 };
@@ -121,7 +122,8 @@ const CustomerBadge: React.FC<{ customer: AdminDraftOrder['customer'] }> = ({ cu
     );
   }
 
-  const customerName = [customer.first_name, customer.last_name].filter(Boolean).join(' ') || customer.email;
+  const customerName =
+    customer.company_name || [customer.first_name, customer.last_name].filter(Boolean).join(' ') || customer.email;
 
   return (
     <SwipeableListItem
@@ -166,14 +168,16 @@ const addPromotionFormSchema = z.object({
 interface PromotionBadgeProps {
   onAddPromotion: (code: string) => void;
   isAddingPromotion: boolean;
+  disabled: boolean;
 }
 
-const PromotionBadge: React.FC<PromotionBadgeProps> = ({ onAddPromotion, isAddingPromotion }) => {
+const PromotionBadge: React.FC<PromotionBadgeProps> = ({ onAddPromotion, isAddingPromotion, disabled }) => {
   const [isDialogOpen, setIsDialogOpen] = React.useState(false);
 
   return (
     <>
       <Button
+        disabled={disabled}
         onPress={() => setIsDialogOpen(true)}
         variant="outline"
         icon={<Tag size={16} />}
@@ -185,6 +189,7 @@ const PromotionBadge: React.FC<PromotionBadgeProps> = ({ onAddPromotion, isAddin
         <Form
           schema={addPromotionFormSchema}
           onSubmit={(data, form) => {
+            if (disabled) return;
             onAddPromotion(data.promotionCode);
             form.reset();
             setIsDialogOpen(false);
@@ -204,7 +209,7 @@ const PromotionBadge: React.FC<PromotionBadgeProps> = ({ onAddPromotion, isAddin
             <Button variant="outline" className="flex-1" onPress={() => setIsDialogOpen(false)}>
               Cancel
             </Button>
-            <FormButton className="flex-1" isPending={isAddingPromotion}>
+            <FormButton className="flex-1" isPending={isAddingPromotion} disabled={disabled}>
               Apply
             </FormButton>
           </View>
@@ -315,6 +320,69 @@ const FailedOverlay: React.FC<{
 // ─── Main screen ─────────────────────────────────────────────────────────────
 
 export default function CheckoutScreen() {
+  if (__DEV__ && process.env.EXPO_PUBLIC_TIP_PREVIEW === 'true') {
+    return <TipPreview />;
+  }
+  return <LiveCheckout />;
+}
+
+function TipPreview() {
+  const { draftOrderId } = useLocalSearchParams<{ draftOrderId: string }>();
+  return <SampleSale key={draftOrderId} />;
+}
+
+function SampleSale() {
+  const [input, setInput] = React.useState('');
+  const [confirmed, setConfirmed] = React.useState(false);
+  const sale = 10000;
+  const amounts = previewTip(sale, input);
+  const ils = (value: number) => '₪' + (value / 100).toFixed(2);
+
+  return (
+    <Layout>
+      <View className="gap-4 p-4">
+        <Text className="text-2xl font-bold">Tip demo · Sample sale</Text>
+        <Text>No payment or order will be created.</Text>
+        <Text>Sale {ils(sale)}</Text>
+        {!confirmed && (
+          <>
+            <Text>Optional tip (₪)</Text>
+            <TextInput
+              accessibilityLabel="Optional tip in shekels"
+              keyboardType="decimal-pad"
+              placeholder="0.00"
+              value={input}
+              onChangeText={setInput}
+              className="rounded-lg border border-gray-400 bg-white p-3 text-black"
+            />
+            <Button variant="outline" onPress={() => setInput('')}>Remove tip</Button>
+          </>
+        )}
+        {amounts ? (
+          <>
+            <Text>Tip {ils(amounts.tipAgorot)}</Text>
+            <Text className="text-xl font-bold">Total {ils(amounts.totalAgorot)}</Text>
+          </>
+        ) : (
+          <Text>Enter a valid amount such as 12.50 or clear the tip.</Text>
+        )}
+        {confirmed ? (
+          <>
+            <Text>Preview confirmed. No charge made.</Text>
+            <Button onPress={() => { setInput(''); setConfirmed(false); }}>New demo</Button>
+          </>
+        ) : (
+          <Button disabled={!amounts} onPress={() => { if (amounts) setConfirmed(true); }}>
+            Confirm preview
+          </Button>
+        )}
+        <Button variant="outline" onPress={() => router.back()}>Exit demo</Button>
+      </View>
+    </Layout>
+  );
+}
+
+function LiveCheckout() {
   const pathName = usePathname();
   const { draftOrderId } = useLocalSearchParams<{ draftOrderId: string }>();
   const settings = useSettings();
@@ -419,6 +487,22 @@ export default function CheckoutScreen() {
     [draftOrder.data, currencyCode, orderTotalAgorot],
   );
 
+  // Keep partial payments tied to the first verified cart across query refreshes.
+  const [firstTenderCart, setFirstTenderCart] = React.useState<TenderCart>();
+  const cart = tenders.length ? firstTenderCart : draftOrder.data;
+  const cartChanged = !!tenders.length && (!cart || !draftOrder.data || !matchesTenderCart(cart, draftOrder.data));
+  const mutations = useIsMutating({ mutationKey: ['draft-order'] });
+  const updating = mutations > 0 || draftOrder.isFetching || currentDraftOrder.isFetching;
+  const pricesMatch = React.useMemo(
+    () =>
+      !currentDraftOrder.isError &&
+      !currentDraftOrder.isPaused &&
+      !draftOrder.isPaused &&
+      sameDraftPrice(draftOrder.data, currentDraftOrder.data?.draft_order),
+    [draftOrder.data, draftOrder.isPaused, currentDraftOrder.data, currentDraftOrder.isError, currentDraftOrder.isPaused],
+  );
+  const pricesReady = !updating && pricesMatch && !cartChanged;
+
   const requestedAmount = parseTenderAmount(amountInput);
 
   const charging = React.useRef(false);
@@ -439,7 +523,7 @@ export default function CheckoutScreen() {
     if (!draftOrderId || !focus) return;
     if (review.current) return requireReview();
     if (checkoutSubmitter.blocksTenderChanges() || completingDraft || charging.current || removing.current || remaining <= 0) return;
-    if (!draftCurrencyCode || addTenderCurrencyError || requestedAmount <= 0) return;
+    if (!cart || !pricesReady || !draftCurrencyCode || addTenderCurrencyError || requestedAmount <= 0) return;
     // Clamp to remaining so a single tender never overpays the order. Cash
     // overpayment is a cashier-side concern (count back change manually) — we
     // record only what was applied to the sale.
@@ -451,10 +535,10 @@ export default function CheckoutScreen() {
       const recoveryMarker = orderCompletionStorage(draftOrderId);
       await applyTenderChange(draftOrderId, cardJournal.guardMarker(draftOrderId, recoveryMarker, tenders), tenders, async (commit) => {
         const check = await checkTenderDraft(
-          { id: draftOrderId, totalMinorUnits: orderTotalAgorot, currencyCode: draftCurrencyCode },
+          { id: draftOrderId, totalMinorUnits: orderTotalAgorot, currencyCode: draftCurrencyCode, cart },
           async () => {
             const response = await sdk.admin.draftOrder.retrieve(draftOrderId, {
-              fields: 'id,status,total,currency_code',
+              fields: DRAFT_PRICE_FIELDS,
             }).catch(() => { throw new Error('Could not verify the current cart. Check your connection and refresh the cart.'); });
             return response?.draft_order;
           },
@@ -463,10 +547,12 @@ export default function CheckoutScreen() {
         if (check === 'abandoned' || checkoutFocus.current !== focus) return;
         if (check === 'changed') {
           void draftOrder.refetch();
+          void currentDraftOrder.refetch();
           Alert.alert('Cart changed', 'Review the updated cart and payment amount before continuing.');
           return;
         }
 
+        if (!tenders.length) setFirstTenderCart(cart);
         if (selectedMethod === 'cash') {
           commit(() => addTender({ method: 'cash', amount, currencyCode: draftCurrencyCode }));
           return;
@@ -520,7 +606,7 @@ export default function CheckoutScreen() {
       setAddState(state => state === 'verifying' ? 'idle' : state);
       charging.current = false;
     }
-  }, [draftOrderId, draftOrder.refetch, sdk, orderTotalAgorot, draftCurrencyCode, addTenderCurrencyError, requestedAmount, remaining, selectedMethod, addTender, completingDraft, checkoutSubmitter, tenders, refreshPendingCompletion]);
+  }, [draftOrderId, cart, pricesReady, draftOrder.refetch, currentDraftOrder.refetch, sdk, orderTotalAgorot, draftCurrencyCode, addTenderCurrencyError, requestedAmount, remaining, selectedMethod, addTender, completingDraft, checkoutSubmitter, tenders, refreshPendingCompletion]);
 
   const handleRemoveTender = React.useCallback(
     async (tender: Tender) => {
@@ -583,11 +669,11 @@ export default function CheckoutScreen() {
   const handleCompleteSale = React.useCallback(async () => {
     if (review.current) return requireReview();
     const focus = checkoutFocus.current;
-    if (!focus || !isSettled || tenderCurrencyError || charging.current || removing.current) return;
+    if (!focus || !pricesReady || !cart || !isSettled || tenderCurrencyError || charging.current || removing.current) return;
     const tenderPayload = tenders.map(({ id: _id, ...rest }) => rest);
     const result = await submitWithCashDrawer(
       () => checkoutSubmitter.submit(
-        () => completeOrder.mutateAsync({ tenders: tenderPayload, shippingOptionId }),
+        () => completeOrder.mutateAsync({ cart, tenders: tenderPayload, shippingOptionId }),
         tenders,
       ),
       tenders,
@@ -602,11 +688,11 @@ export default function CheckoutScreen() {
     setReceiptPrintState('printing');
     await finishCheckoutReceiptPrint(() => hardwareService.printReceipt(buildReceiptData(tenders)))
       .then(setReceiptPrintState);
-  }, [isSettled, tenderCurrencyError, tenders, shippingOptionId, checkoutSubmitter, completeOrder, buildReceiptData]);
+  }, [pricesReady, cart, isSettled, tenderCurrencyError, tenders, shippingOptionId, checkoutSubmitter, completeOrder, buildReceiptData]);
 
   const renderItem = React.useCallback<ListRenderItem<AdminOrderLineItem>>(
-    ({ item }) => <DraftOrderItem item={item} />,
-    [],
+    ({ item }) => <DraftOrderItem item={item} currency={currencyCode} updating={updating} />,
+    [currencyCode, updating],
   );
 
   const isDraftOrder = draftOrder.data?.status === 'draft';
@@ -740,6 +826,7 @@ export default function CheckoutScreen() {
           </View>
           <FlashList
             data={draftOrder.data.items}
+            extraData={updating}
             renderItem={renderItem}
             ItemSeparatorComponent={() => <View className="h-px mx-5 bg-gray-200" />}
             contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 20 }}
@@ -760,13 +847,15 @@ export default function CheckoutScreen() {
           ) : addState === 'failed' ? (
             <FailedOverlay
               error={addError}
-              onRetry={handleAddTender}
+              onRetry={pricesReady ? handleAddTender : dismissAddFailure}
               onCancel={dismissAddFailure}
             />
           ) : (
             <View className="flex-1 p-5">
               {/* Customer */}
-              <CustomerBadge customer={currentDraftOrder.data?.draft_order.customer ?? undefined} />
+              <View pointerEvents={pricesReady ? 'auto' : 'none'}>
+                <CustomerBadge customer={draftOrder.data.customer ?? undefined} />
+              </View>
 
               {/* Shipping method — optional. POS sales are usually pickup, so
                   this stays unselected by default; pick one only when the
@@ -795,9 +884,10 @@ export default function CheckoutScreen() {
               {/* Promotions */}
               <PromotionBadge
                 onAddPromotion={(code) => addPromotion.mutate(code)}
+                disabled={!pricesReady}
                 isAddingPromotion={addPromotion.isPending}
               />
-              {promotionItems.map((p) => (
+              {pricesReady && promotionItems.map((p) => (
                 <PromotionItem
                   key={p.id}
                   item={p}
@@ -808,33 +898,23 @@ export default function CheckoutScreen() {
                 />
               ))}
 
-              {/* Totals */}
               <View className="mt-4 gap-2 border-t border-gray-200 pt-4">
-                <View className="flex-row justify-between">
-                  <Text className="text-sm text-gray-400">Taxes</Text>
-                  <Text className="text-sm text-gray-400">
-                    {(draftOrder.data.tax_total ?? 0).toLocaleString('en-US', {
-                      style: 'currency', currency: currencyCode, currencyDisplay: 'narrowSymbol',
-                    })}
-                  </Text>
-                </View>
-                <View className="flex-row justify-between">
-                  <Text className="text-sm text-gray-400">Subtotal</Text>
-                  <Text className="text-sm text-gray-400">
-                    {(draftOrder.data.subtotal ?? 0).toLocaleString('en-US', {
-                      style: 'currency', currency: currencyCode, currencyDisplay: 'narrowSymbol',
-                    })}
-                  </Text>
-                </View>
-                {typeof draftOrder.data.discount_total === 'number' && draftOrder.data.discount_total > 0 && (
-                  <View className="flex-row justify-between">
-                    <Text className="text-sm text-gray-400">Discount</Text>
-                    <Text className="text-sm text-success-500">
-                      {(draftOrder.data.discount_total * -1).toLocaleString('en-US', {
-                        style: 'currency', currency: currencyCode, currencyDisplay: 'narrowSymbol',
-                      })}
-                    </Text>
-                  </View>
+                {cartChanged && isDraftOrder ? (
+                <InfoBanner colorScheme="error">
+                  Cart changed after payment started. Review existing payments before taking more or completing the sale.
+                </InfoBanner>
+              ) : !updating && !pricesMatch && isDraftOrder ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      draftOrder.refetch();
+                      currentDraftOrder.refetch();
+                    }}
+                  >
+                    <Text className="text-sm text-red-500">Cart details differ. Tap to refresh prices.</Text>
+                  </Pressable>
+                ) : (
+                  <PriceBreakdown order={draftOrder.data} currency={currencyCode} updating={updating} />
                 )}
               </View>
 
@@ -842,7 +922,7 @@ export default function CheckoutScreen() {
               <View className="mt-3 border-t border-gray-200 pt-3">
                 <View className="flex-row justify-between">
                   <Text className="text-xl">Total</Text>
-                  <Text className="text-xl font-bold">{formattedTotal}</Text>
+                  <Text className="text-xl font-bold">{pricesReady ? formattedTotal : '—'}</Text>
                 </View>
                 {tenders.length > 0 && (
                   <View className="mt-2 gap-1">
@@ -853,7 +933,7 @@ export default function CheckoutScreen() {
                     <View className="flex-row justify-between">
                       <Text className="text-sm">Remaining</Text>
                       <Text className={`text-sm font-bold ${isSettled ? 'text-success-500' : ''}`}>
-                        {fmt(remaining)}
+                        {pricesReady ? fmt(remaining) : '—'}
                       </Text>
                     </View>
                   </View>
@@ -948,7 +1028,7 @@ export default function CheckoutScreen() {
                   <Button
                     className="flex-1"
                     onPress={handleCompleteSale}
-                    disabled={!isDraftOrder || completeOrder.isPending || !!tenderCurrencyError}
+                    disabled={!isDraftOrder || !pricesReady || completeOrder.isPending || !!tenderCurrencyError}
                     isPending={completeOrder.isPending}
                   >
                     Complete sale
@@ -957,7 +1037,7 @@ export default function CheckoutScreen() {
                   <Button
                     className="flex-1"
                     onPress={handleAddTender}
-                    disabled={!isDraftOrder || completeOrder.isPending || !!addTenderCurrencyError || requestedAmount <= 0}
+                    disabled={!isDraftOrder || !pricesReady || completeOrder.isPending || !!addTenderCurrencyError || requestedAmount <= 0}
                   >
                     Add {selectedMethod === 'cash' ? 'cash' : 'card'}
                   </Button>

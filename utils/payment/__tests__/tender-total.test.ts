@@ -35,8 +35,31 @@ test.each([undefined, '', '376'])('requires an authoritative order currency when
   expect(() => validateTenderCurrency([], currency)).toThrow('verify its currency');
 });
 
-const tenderDraft = { id: 'order_draft', status: 'draft', total: 41.3, currency_code: 'ils' };
-const displayedDraft = { id: 'order_draft', totalMinorUnits: 4130, currencyCode: 'ILS' };
+const line = { id: 'line_1', quantity: 1, unit_price: 41.3, total: 41.3, tax_total: 0, discount_total: 0 };
+const tenderDraft = {
+  id: 'order_draft', status: 'draft', total: 41.3, currency_code: 'ils', customer_id: 'customer_1',
+  items: [line], tax_total: 0, discount_total: 0,
+};
+const displayedDraft = { id: 'order_draft', totalMinorUnits: 4130, currencyCode: 'ILS', cart: tenderDraft };
+
+test.each([
+  { customer_id: 'customer_2' },
+  { items: [] },
+  { items: [{ ...line, id: 'replacement' }] },
+  { items: [{ ...line, quantity: 2 }] },
+  { items: [{ ...line, unit_price: 42 }] },
+  { items: [{ ...line, tax_total: 1 }] },
+  { items: [{ ...line, discount_total: 1 }] },
+  { discount_total: 1 },
+])('blocks a same-total cart change before taking cash or card %p', async change => {
+  const read = async () => ({ ...tenderDraft, ...change });
+  await expect(checkTenderDraft(displayedDraft, read, () => true)).resolves.toBe('changed');
+});
+
+test('rejects an incomplete cart response even when the amount matches', async () => {
+  const incomplete = { ...tenderDraft, items: undefined } as unknown as typeof tenderDraft;
+  await expect(checkTenderDraft(displayedDraft, async () => incomplete, () => true)).resolves.toBe('changed');
+});
 
 test('permits hardware when the latest draft matches the displayed total and currency', () => {
   expect(matchesTenderDraft(tenderDraft, displayedDraft)).toBe(true);
@@ -51,7 +74,8 @@ test.each([
   { ...tenderDraft, currency_code: 'usd' },
   { ...tenderDraft, currency_code: undefined },
 ])('requires review before hardware when Medusa returns %p', draft => {
-  expect(matchesTenderDraft(draft, displayedDraft)).toBe(false);
+  // The server can omit required SDK fields in a partial response.
+  expect(matchesTenderDraft(draft as typeof tenderDraft | undefined, displayedDraft)).toBe(false);
 });
 
 test('does not check a draft from a checkout the cashier has left', async () => {

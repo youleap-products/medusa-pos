@@ -101,6 +101,10 @@ function App() {
 
         <Stack.Screen name="settings/terminal" options={{ headerShown: false }} />
 
+        <Stack.Protected guard={__DEV__}>
+          <Stack.Screen name="settings/opening-shift" options={{ headerShown: false }} />
+        </Stack.Protected>
+
         <Stack.Screen name="+not-found" options={{ headerShown: false }} />
       </Stack.Protected>
 

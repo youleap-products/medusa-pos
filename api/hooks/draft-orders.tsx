@@ -9,7 +9,7 @@ import {
 import { pendingOrderCompletionQuery } from '@/utils/payment/order-completion-query';
 import { cardJournal } from '@/utils/payment/card-journal';
 import { recordPayments } from '@/utils/payment/safety';
-import { validateTenderCurrency, validateTenderTotal } from '@/utils/payment/tender-total';
+import { matchesTenderCart, type TenderCart, validateTenderCurrency, validateTenderTotal } from '@/utils/payment/tender-total';
 import { useMedusaSdk } from '@/contexts/auth';
 import { useSettings } from '@/contexts/settings';
 import { isFetchError, showErrorToast } from '@/utils/errors';
@@ -100,6 +100,9 @@ const useGuardedDraftOrderEdit = () => {
   };
 };
 
+export const DRAFT_PRICE_FIELDS =
+  '+customer_id,+currency_code,+tax_total,+discount_total,+subtotal,+total,+items.total,+items.tax_total,+items.discount_total,+items.variant.options.*,+items.variant.options.option.*,+items.variant.inventory_quantity,+customer.*';
+
 export const useDraftOrderOrOrder = (draftOrderId: string) => {
   const sdk = useMedusaSdk();
 
@@ -108,14 +111,12 @@ export const useDraftOrderOrOrder = (draftOrderId: string) => {
     queryFn: async () => {
       return sdk.admin.draftOrder
         .retrieve(draftOrderId, {
-          fields:
-            '+currency_code,+tax_total,+discount_total,+subtotal,+total,+items.variant.options.*,+items.variant.options.option.*,+items.variant.inventory_quantity,+items.adjustments.*,+customer.*',
+          fields: DRAFT_PRICE_FIELDS + ',+items.adjustments.*',
         })
         .then((res) => res.draft_order)
         .catch(async () => {
           const res = await sdk.admin.order.retrieve(draftOrderId, {
-            fields:
-              '+tax_total,+discount_total,+subtotal,+total,+items.variant.options.*,+items.variant.options.option.*,+items.variant.inventory_quantity,+customer.*',
+            fields: DRAFT_PRICE_FIELDS,
           });
           return res.order;
         });
@@ -137,8 +138,7 @@ export const useCurrentDraftOrder = () => {
       }
 
       return sdk.admin.draftOrder.retrieve(draftOrderId, {
-        fields:
-          '+tax_total,+discount_total,+subtotal,+total,+items.variant.options.*,+items.variant.options.option.*,+items.variant.inventory_quantity,+items.adjustments.*,+customer.*',
+        fields: DRAFT_PRICE_FIELDS + ',+items.adjustments.*',
       });
     },
   });
@@ -573,6 +573,7 @@ export interface CompleteDraftOrderTender {
 }
 
 export type CompleteDraftOrderInput = {
+  cart: TenderCart;
   /**
    * Tenders that settle the order. Empty array is rejected — every completion
    * must carry at least one tender (a free order would still have a single
@@ -610,7 +611,7 @@ export const useCompleteDraftOrder = (
 
   return useMutation({
     mutationKey: completeDraftOrderKey(draftOrderId),
-    mutationFn: async ({ tenders, shippingOptionId }: CompleteDraftOrderInput) => {
+    mutationFn: async ({ tenders, shippingOptionId, cart }: CompleteDraftOrderInput) => {
       if (!draftOrderId) {
         throw new Error('Draft order ID is required to complete the order');
       }
@@ -622,10 +623,12 @@ export const useCompleteDraftOrder = (
         async () => {
           if (!(await cardJournal.matches(draftOrderId, tenders))) throw new OrderReconciliationRequired();
           const draftResponse = await sdk.admin.draftOrder.retrieve(draftOrderId, {
-            fields:
-              '+currency_code,+tax_total,+discount_total,+subtotal,+total,+items.variant.options.*,+items.variant.options.option.*,+items.variant.inventory_quantity,+customer.*,+customer.addresses.*',
+            fields: DRAFT_PRICE_FIELDS + ',+customer.addresses.*',
           });
           const draft = requireDraftOrderForCompletion(draftOrderId, draftResponse);
+          if (!matchesTenderCart(cart, draft)) {
+            throw new Error('Cart changed. Check the customer, items and payments before completing the sale.');
+          }
           validateTenderCurrency(tenders, draft.currency_code);
           validateTenderTotal(tenders, draft.total);
 
@@ -675,9 +678,12 @@ export const useCompleteDraftOrder = (
 
           // Updating addresses and cancelling an edit can change the amount due.
           const confirmation = await sdk.admin.draftOrder.retrieve(draftOrderId, {
-            fields: 'id,status,total,currency_code',
+            fields: DRAFT_PRICE_FIELDS,
           });
           const confirmedDraft = requireDraftOrderForCompletion(draftOrderId, confirmation);
+          if (!matchesTenderCart(cart, confirmedDraft)) {
+            throw new Error('Cart changed. Check the customer, items and payments before completing the sale.');
+          }
           validateTenderCurrency(tenders, confirmedDraft.currency_code);
           validateTenderTotal(tenders, confirmedDraft.total);
         },

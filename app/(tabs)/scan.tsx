@@ -1,200 +1,293 @@
-import { useScanBarcode } from '@/api/hooks/products';
+import { useAddToDraftOrder } from '@/api/hooks/draft-orders';
+import { useVariantLookup } from '@/api/hooks/products';
 import { X } from '@/components/icons/x';
 import { Zap } from '@/components/icons/zap';
 import { ZapOff } from '@/components/icons/zap-off';
+import { Button } from '@/components/ui/Button';
 import { Text } from '@/components/ui/Text';
-import { BarcodeScanningResult, Camera, CameraView } from 'expo-camera';
-import * as Haptics from 'expo-haptics';
-import { router, usePathname } from 'expo-router';
-import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, TouchableOpacity, View } from 'react-native';
-import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
+import { useMedusaSdk } from '@/contexts/auth';
+import { useSettings } from '@/contexts/settings';
+import { addVerifiedScan } from '@/utils/catalog/scan-cart';
+import { getCameraControl, selectScanVariant, takeScanConfirmation } from '@/utils/catalog/scanner-control';
+import {
+  CatalogLookupError,
+  getInitialScanSelection,
+  getScanMatchLabel,
+  VariantLookup,
+  VariantMatch,
+} from '@/utils/catalog/variant-lookup';
+import { draftOrderStorage } from '@/utils/storage';
+import { useIsFocused } from '@react-navigation/native';
+import { CameraView, useCameraPermissions } from 'expo-camera';
+import { router } from 'expo-router';
+import { useRef, useState } from 'react';
+import { Keyboard, ScrollView, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+type ScanResult = { input: string; salesChannelId: string; matches: VariantMatch[]; selectedId: string | null };
+
 export default function ScanScreen() {
-  const pathname = usePathname();
-  const scannedBarcodeRef = React.useRef<false | string>(false);
-  const [hasPermission, setHasPermission] = useState<boolean | null>(null);
-  const [enableTorch, setEnableTorch] = useState<boolean>(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const scanBarcodeMutation = useScanBarcode({
-    onMutate: () => {
-      setErrorMessage(null);
-    },
-    onSuccess: (data) => {
-      if (data) {
-        router.push({
-          pathname: '/product-details',
-          params: {
-            productId: data.product.id,
-            productName: data.product.title,
-          },
-        });
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      } else {
-        setErrorMessage('Product not found');
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-      }
-    },
-  });
+  const focused = useIsFocused();
+  const [permission, requestPermission] = useCameraPermissions();
+  const { data: settings } = useSettings();
+  const salesChannelId = settings?.sales_channel?.id;
+  const sdk = useMedusaSdk();
+  const [checkingCart, setCheckingCart] = useState(false);
+  const [inspectCart, setInspectCart] = useState(false);
+  const lookup = useVariantLookup();
+  const addToDraftOrder = useAddToDraftOrder({ retry: false });
+  const [torch, setTorch] = useState(false);
+  const [input, setInput] = useState('');
+  const [cameraArmed, setCameraArmed] = useState(true);
+  const [result, setDisplayedResult] = useState<ScanResult | null>(null);
+  const selectedId = result?.selectedId;
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const armedRef = useRef(true);
+  const lookupInFlight = useRef(false);
+  const addInFlight = useRef(false);
+  const pendingResult = useRef<ScanResult | null>(null);
 
-  useEffect(() => {
-    const getCameraPermissions = async () => {
-      const { status } = await Camera.requestCameraPermissionsAsync();
-      setHasPermission(status === 'granted');
-    };
+  function setResult(next: ScanResult | null) {
+    pendingResult.current = next;
+    setDisplayedResult(next);
+  }
 
-    getCameraPermissions();
-  }, []);
+  function armCamera(armed: boolean) {
+    armedRef.current = armed;
+    setCameraArmed(armed);
+  }
 
-  const toggleTorch = React.useCallback(() => {
-    setEnableTorch((current) => !current);
-  }, []);
+  async function findVariants(rawInput: string, source: VariantLookup['source']) {
+    const term = rawInput.trim();
+    if (inspectCart || !term || !focused || lookupInFlight.current || addInFlight.current) {
+      return;
+    }
+    if (source === 'camera' && !armedRef.current) {
+      return;
+    }
+    if (!salesChannelId) {
+      setFeedback('Set up the register sales channel before searching.');
+      return;
+    }
 
-  const handleBarcodeScanned = React.useCallback(
-    async ({ data }: BarcodeScanningResult) => {
-      if (
-        scanBarcodeMutation.isPending ||
-        pathname !== '/scan' // Prevent scanning if not on the scan page
-      ) {
-        return;
-      }
+    armCamera(false);
+    Keyboard.dismiss();
+    lookupInFlight.current = true;
+    setResult(null);
+    setFeedback(null);
 
-      // Prevent multiple scans
-      if (scannedBarcodeRef.current === data) {
-        return;
-      }
-      scannedBarcodeRef.current = data;
+    try {
+      const matches = await lookup.mutateAsync({ input: term, source, salesChannelId });
+      setResult({ input: term, matches, salesChannelId, selectedId: getInitialScanSelection(matches) });
+    } catch (error) {
+      setFeedback(error instanceof CatalogLookupError ? error.message : 'Catalog lookup failed. Try again.');
+    } finally {
+      lookupInFlight.current = false;
+    }
+  }
 
-      scanBarcodeMutation.mutate(data, {
-        onSuccess: (res) => {
-          if (res) {
-            setTimeout(() => {
-              scannedBarcodeRef.current = false;
-            }, 1000);
-          }
+  async function addSelected() {
+    if (!focused || !result || result !== pendingResult.current || addInFlight.current || lookupInFlight.current) {
+      return;
+    }
+    if (salesChannelId !== result.salesChannelId) {
+      setResult(null);
+      setFeedback('The register sales channel changed. Search again before adding an item.');
+      return;
+    }
+
+    const match = result.matches.find(({ variant }) => variant.id === selectedId);
+    if (!match || !takeScanConfirmation(pendingResult, result)) {
+      return;
+    }
+
+    addInFlight.current = true;
+    setCheckingCart(true);
+    setFeedback(null);
+    try {
+      await addVerifiedScan(match.variant.id, result.salesChannelId, {
+        activeId: () => draftOrderStorage.get(),
+        read: async (id) => {
+          const { draft_order } = await sdk.admin.draftOrder.retrieve(id, {
+            fields: '+sales_channel_id',
+          });
+          return draft_order;
+        },
+        add: async () => {
+          const response = await addToDraftOrder.mutateAsync({ items: [{ quantity: 1, variant_id: match.variant.id }] });
+          return response.draft_order_preview?.id;
         },
       });
-    },
-    [scanBarcodeMutation, pathname],
-  );
-
-  const handleGoBack = React.useCallback(() => {
-    router.back();
-  }, []);
-
-  if (hasPermission === null) {
-    return (
-      <SafeAreaView className="flex-1 items-center justify-center bg-black">
-        <ActivityIndicator size="large" color="white" />
-        <Text className="mt-4 text-white">Requesting camera permission...</Text>
-      </SafeAreaView>
-    );
+      setFeedback(`Added one ${match.product.title} to the cart.`);
+    } catch {
+      setInspectCart(true);
+      setFeedback('Cart update unconfirmed. Check the cart before scanning again.');
+    } finally {
+      setResult(null);
+      setCheckingCart(false);
+      addInFlight.current = false;
+    }
   }
 
-  if (hasPermission === false) {
-    return (
-      <SafeAreaView className="flex-1 items-center justify-center bg-black p-5">
-        <Text className="mb-4 text-center text-2xl text-white">Camera Access Required</Text>
-        <Text className="mb-8 text-center text-white opacity-70">
-          Please enable camera access in settings to scan barcodes
-        </Text>
-        <TouchableOpacity className="items-center rounded-lg border border-white p-4" onPress={handleGoBack}>
-          <Text className="text-white">Go Back</Text>
-        </TouchableOpacity>
-      </SafeAreaView>
-    );
+  const busy = checkingCart || lookup.isPending || addToDraftOrder.isPending;
+  const control = getCameraControl({
+    granted: !!permission?.granted,
+    focused,
+    hasChannel: !!salesChannelId,
+    busy: busy || inspectCart,
+    armed: cameraArmed,
+  });
+
+  function toggleScanner() {
+    // A frame or a second press can arrive before React renders the new state.
+    if (!control || lookupInFlight.current || addInFlight.current || armedRef.current !== cameraArmed) {
+      return;
+    }
+    if (control === 'pause') {
+      armCamera(false);
+      return;
+    }
+    Keyboard.dismiss();
+    setFeedback(null);
+    setResult(null);
+    armCamera(true);
   }
+
+  const labels = result?.matches.map(getScanMatchLabel) ?? [];
+  const cameraEnabled = control === 'pause';
 
   return (
-    <View className="relative flex-1 bg-black">
-      {/* Camera View - Full Screen */}
-      <CameraView
-        style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
-        facing="back"
-        enableTorch={enableTorch}
-        onBarcodeScanned={handleBarcodeScanned}
-        barcodeScannerSettings={{
-          barcodeTypes: ['ean13', 'ean8', 'upc_a', 'upc_e', 'code128', 'code93', 'code39'],
-        }}
-        autofocus="on"
-        active={pathname === '/scan'}
-      />
-
-      {/* Top Navigation with Safe Area */}
-      <View className="py-safe-offset-3 absolute left-0 right-0 top-0 z-30 flex-row items-center justify-between px-6">
-        <TouchableOpacity className="h-12 w-12 items-center justify-center" onPress={handleGoBack}>
-          <X size={32} color="white" />
-        </TouchableOpacity>
-
-        <TouchableOpacity className="h-12 w-12 items-center justify-center" onPress={toggleTorch}>
-          {enableTorch ? <Zap size={26} color="white" /> : <ZapOff size={26} color="white" />}
-        </TouchableOpacity>
-      </View>
-
-      {/* Center Reticle Overlay */}
-      <View className="relative flex-1 items-center justify-center px-8">
-        <View className="items-center">
-          {/* Reticle Frame */}
-          <View className="relative h-64 w-64">
-            {/* Corner brackets */}
-            <View className="absolute bottom-[3px] left-[3px] right-[3px] top-[3px] rounded-[29px] bg-[#ffffff4d]" />
-            <View className="absolute left-0 top-0 h-20 w-20 rounded-tl-[32px] border-l-[3px] border-t-[3px] border-white" />
-            <View className="absolute right-0 top-0 h-20 w-20 rounded-tr-[32px] border-r-[3px] border-t-[3px] border-white" />
-            <View className="absolute bottom-0 left-0 h-20 w-20 rounded-bl-[32px] border-b-[3px] border-l-[3px] border-white" />
-            <View className="absolute bottom-0 right-0 h-20 w-20 rounded-br-[32px] border-b-[3px] border-r-[3px] border-white" />
-
-            {/* Loading indicator when searching */}
-            {scanBarcodeMutation.isPending && (
-              <Animated.View
-                entering={FadeIn}
-                exiting={FadeOut}
-                className="absolute inset-0 items-center justify-center"
-              >
-                <ActivityIndicator size="large" color="white" />
-              </Animated.View>
-            )}
-          </View>
-
-          {/* Scan Text */}
-          {!scanBarcodeMutation.isPending && (
-            <Animated.View entering={FadeIn} exiting={FadeOut} className="absolute top-full mt-6">
-              <Text className="text-center text-xl text-white">Scan barcode</Text>
-            </Animated.View>
+    <SafeAreaView className="flex-1 bg-black">
+      <View className="flex-1 items-center justify-center">
+        {permission?.granted && (
+          <CameraView
+            style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
+            facing="back"
+            enableTorch={cameraEnabled && torch}
+            onBarcodeScanned={cameraEnabled ? ({ data }) => void findVariants(data, 'camera') : undefined}
+            barcodeScannerSettings={{
+              barcodeTypes: ['ean13', 'ean8', 'upc_a', 'upc_e', 'code128', 'code93', 'code39'],
+            }}
+            autofocus="on"
+            active={cameraEnabled}
+          />
+        )}
+        <View className="absolute left-0 right-0 top-0 z-10 flex-row justify-between px-6 py-3">
+          <TouchableOpacity
+            className="h-12 w-12 items-center justify-center"
+            accessibilityLabel="Close scanner"
+            onPress={() => router.back()}
+          >
+            <X size={32} color="white" />
+          </TouchableOpacity>
+          {cameraEnabled && (
+            <TouchableOpacity
+              className="h-12 w-12 items-center justify-center"
+              accessibilityLabel="Toggle scanner light"
+              onPress={() => setTorch((current) => !current)}
+            >
+              {torch ? <Zap size={26} color="white" /> : <ZapOff size={26} color="white" />}
+            </TouchableOpacity>
           )}
         </View>
+        {cameraEnabled && <View className="h-44 w-52 rounded-3xl border-2 border-white bg-white/20" />}
+        {permission && !permission.granted && (
+          <Button disabled={!permission.canAskAgain} onPress={() => void requestPermission()}>
+            Enable camera
+          </Button>
+        )}
       </View>
 
-      {/* Bottom Searching Indicator with Safe Area */}
-      {scanBarcodeMutation.isPending && (
-        <Animated.View
-          entering={FadeIn}
-          exiting={FadeOut}
-          className="pb-safe-offset-4 absolute bottom-0 left-0 right-0 flex items-center px-6"
-        >
-          <View className="rounded-3xl bg-white px-4 py-2">
-            <Text className="text-center">Searching...</Text>
-          </View>
-        </Animated.View>
-      )}
-
-      {!scanBarcodeMutation.isPending && errorMessage && (
-        <Animated.View
-          entering={FadeIn}
-          exiting={FadeOut}
-          className="pb-safe-offset-4 absolute bottom-0 left-0 right-0 z-50 flex items-center px-6"
-        >
-          <TouchableOpacity
-            className="rounded-3xl bg-error-500 px-4 py-2"
+      <View className="max-h-[70%] gap-3 rounded-t-3xl bg-white p-4">
+        <View className="flex-row items-center gap-2">
+          <TextInput
+            className="flex-1 rounded-xl border border-gray-200 px-3 py-3 text-black"
+            placeholder="Product name, SKU or barcode"
+            accessibilityLabel="Product name, SKU or barcode"
+            value={input}
+            editable={!busy && !inspectCart}
+            autoCapitalize="none"
+            autoCorrect={false}
+            returnKeyType="search"
+            onFocus={() => armCamera(false)}
+            onChangeText={(value) => {
+              setInput(value);
+              setResult(null);
+              setFeedback(null);
+            }}
+            onSubmitEditing={() => void findVariants(input, 'text')}
+          />
+          <Button
+            isPending={lookup.isPending}
+            disabled={!input.trim() || busy || inspectCart}
+            onPress={() => void findVariants(input, 'text')}
+          >
+            Search
+          </Button>
+        </View>
+        {feedback && <Text accessibilityLiveRegion="polite">{feedback}</Text>}
+        {inspectCart && (
+          <Button
             onPress={() => {
-              setErrorMessage(null);
-              scanBarcodeMutation.reset();
+              router.push('/cart');
+              setInspectCart(false);
+              setFeedback(null);
             }}
           >
-            <Text className="text-center text-white">{errorMessage}</Text>
-          </TouchableOpacity>
-        </Animated.View>
-      )}
-    </View>
+            Check cart
+          </Button>
+        )}
+        {result && (
+          <View className="max-h-64 shrink gap-2">
+            {result.matches.length === 0 ? (
+              <Text accessibilityLiveRegion="polite">No variant matches {result.input}.</Text>
+            ) : (
+              <>
+                <Text className="font-bold">
+                  {result.matches.length === 1 ? 'Confirm the variant' : 'Choose a variant'}
+                </Text>
+                <ScrollView keyboardShouldPersistTaps="handled">
+                  {result.matches.map(({ variant }, index) => {
+                    const label = labels[index];
+                    const ambiguous = labels.indexOf(label) !== labels.lastIndexOf(label);
+
+                    return (
+                      <TouchableOpacity
+                        key={variant.id}
+                        className={`rounded-lg border p-3 ${selectedId === variant.id ? 'border-black bg-gray-100' : 'border-gray-200'}`}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected: selectedId === variant.id }}
+                        disabled={busy || ambiguous}
+                        onPress={() => {
+                          const next = selectScanVariant(pendingResult.current, result, variant.id);
+                          if (next) {
+                            setResult(next);
+                          }
+                        }}
+                      >
+                        <Text>{label}</Text>
+                        {ambiguous && <Text>Find the full SKU or barcode to identify this variant.</Text>}
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+                <Button
+                  isPending={checkingCart}
+                  disabled={!selectedId || busy}
+                  onPress={() => void addSelected()}
+                >
+                  Add one to cart
+                </Button>
+              </>
+            )}
+          </View>
+        )}
+        {control && (
+          <Button variant="outline" onPress={toggleScanner}>
+            {cameraEnabled ? 'Scan ready · Pause' : result || feedback ? 'Scan another code' : 'Resume scanner'}
+          </Button>
+        )}
+      </View>
+    </SafeAreaView>
   );
 }

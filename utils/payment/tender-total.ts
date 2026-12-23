@@ -1,3 +1,5 @@
+import { sameDraftPrice } from './source-price';
+
 type TenderForValidation = {
   method: 'cash' | 'card';
   amount: number;
@@ -30,8 +32,21 @@ export function validateTenderCurrency(tenders: readonly { currencyCode: string 
   if (error) throw new Error(error);
 }
 
-type TenderDraftSnapshot = { id?: string; status?: string; total?: number; currency_code?: string };
-type DisplayedTenderDraft = { id: string; totalMinorUnits: number; currencyCode: string };
+export type TenderCart = NonNullable<Parameters<typeof sameDraftPrice>[0]>;
+type TenderDraftSnapshot = TenderCart & { status: string };
+type DisplayedTenderDraft = { id: string; totalMinorUnits: number; currencyCode: string; cart: TenderCart };
+
+// A price match alone cannot identify the customer or the items being paid for.
+export function matchesTenderCart(displayed: TenderCart, latest: TenderCart): boolean {
+  return (
+    Array.isArray(displayed.items) &&
+    Array.isArray(latest.items) &&
+    latest.items.every(line => line && Number.isFinite(line.quantity) && line.quantity > 0 &&
+      Number.isFinite(line.unit_price) && Number.isFinite(line.discount_total)) &&
+    Number.isFinite(latest.discount_total) &&
+    sameDraftPrice(displayed, latest)
+  );
+}
 
 function getOrderTotalMinorUnits(draftTotal: number | undefined): number | undefined {
   const total = typeof draftTotal === 'number' && draftTotal >= 0 ? Math.round(draftTotal * 100) : NaN;
@@ -44,7 +59,7 @@ export function matchesTenderDraft(
 ): boolean {
   if (draft?.id !== expected.id || draft.status !== 'draft') return false;
   if (getTenderCurrencyError([{ currencyCode: expected.currencyCode }], draft.currency_code)) return false;
-  return getOrderTotalMinorUnits(draft.total) === expected.totalMinorUnits;
+  return getOrderTotalMinorUnits(draft.total) === expected.totalMinorUnits && matchesTenderCart(expected.cart, draft);
 }
 
 export async function checkTenderDraft(

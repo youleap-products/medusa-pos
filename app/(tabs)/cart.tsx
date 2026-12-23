@@ -7,6 +7,7 @@ import { ShoppingCart } from '@/components/icons/shopping-cart';
 import { Trash2 } from '@/components/icons/trash-2';
 import { InfoBanner } from '@/components/InfoBanner';
 import { CartSkeleton } from '@/components/skeletons/CartSkeleton';
+import { LinePrice, PriceBreakdown } from '@/components/SourcePrice';
 import { SwipeableListItem } from '@/components/SwipeableListItem';
 import { Button } from '@/components/ui/Button';
 import { Layout } from '@/components/ui/Layout';
@@ -34,12 +35,12 @@ const ItemSeparatorComponent = React.forwardRef<Animated.View>((props, ref) => (
 ));
 ItemSeparatorComponent.displayName = 'ItemSeparatorComponent';
 
-const DraftOrderItem: React.FC<{ item: AdminOrderLineItem; onRemove?: (item: AdminOrderLineItem) => void }> = ({
-  item,
-  onRemove,
-}) => {
-  const settings = useSettings();
-  const draftOrder = useCurrentDraftOrder();
+const DraftOrderItem: React.FC<{
+  item: AdminOrderLineItem;
+  onRemove?: (item: AdminOrderLineItem) => void;
+  currency?: string;
+  updating: boolean;
+}> = ({ item, onRemove, currency, updating }) => {
   const updateDraftOrderItem = useUpdateDraftOrderItem();
   const thumbnail = item.thumbnail || item.product?.thumbnail || item.product?.images?.[0]?.url;
 
@@ -83,13 +84,7 @@ const DraftOrderItem: React.FC<{ item: AdminOrderLineItem; onRemove?: (item: Adm
             className="self-start"
           />
         </View>
-        <Text className="ml-auto">
-          {item.unit_price.toLocaleString('en-US', {
-            style: 'currency',
-            currency: draftOrder.data?.draft_order.region?.currency_code || settings.data?.region?.currency_code,
-            currencyDisplay: 'narrowSymbol',
-          })}
-        </Text>
+        <LinePrice item={item} currency={currency} updating={updating} />
       </View>
     </SwipeableListItem>
   );
@@ -113,9 +108,16 @@ export default function CartScreen() {
     [updateDraftOrderItem],
   );
 
+  const currencyCode =
+    draftOrder.data?.draft_order.currency_code ||
+    draftOrder.data?.draft_order.region?.currency_code ||
+    settings.data?.region?.currency_code;
+  const updating = draftOrder.isFetching || isUpdatingDraftOrder > 0;
   const renderItem = React.useCallback<ListRenderItem<AdminOrderLineItem>>(
-    ({ item }) => <DraftOrderItem item={item} onRemove={onItemRemove} />,
-    [onItemRemove],
+    ({ item }) => (
+      <DraftOrderItem item={item} onRemove={onItemRemove} currency={currencyCode} updating={updating} />
+    ),
+    [onItemRemove, currencyCode, updating],
   );
 
   const keyExtractor = React.useCallback((item: AdminOrderLineItem) => item.id, []);
@@ -184,9 +186,6 @@ export default function CartScreen() {
     );
   }
 
-  const currencyCode =
-    draftOrder.data.draft_order.region?.currency_code || settings.data?.region?.currency_code;
-
   return (
     <>
       <Layout className="pb-6">
@@ -194,6 +193,7 @@ export default function CartScreen() {
         <FlashList
           ref={itemsListRef}
           data={draftOrder.data.draft_order.items}
+          extraData={updating}
           keyExtractor={keyExtractor}
           renderItem={renderItem}
           ItemSeparatorComponent={ItemSeparatorComponent}
@@ -203,9 +203,10 @@ export default function CartScreen() {
         />
         <View>
           <View className="mb-4 h-hairline bg-gray-200" />
-          <View className="mb-6 flex-row justify-between">
+          <PriceBreakdown order={draftOrder.data.draft_order} currency={currencyCode} updating={updating} />
+          <View className="mb-6 mt-2 flex-row justify-between">
             <Text className="text-lg">Total</Text>
-            {draftOrder.isFetching || isUpdatingDraftOrder > 0 ? (
+            {updating ? (
               <View className="h-7 w-1/4 rounded-md bg-gray-200" />
             ) : (
               <Text className="text-lg">
