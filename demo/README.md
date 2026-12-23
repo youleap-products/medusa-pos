@@ -140,3 +140,7 @@ POS_DEMO_REGISTER=yes POS_DEMO_SEED=yes POS_DEMO_CYCLE=yes MEDUSA_DISABLE_TELEME
   sed "s|from './register-return'|from './test-return'|" src/scripts/register.ts >src/scripts/test-return-pause.ts
 )
 ```
+
+### התאוששות מקריסת תהליך (מסדים סינתטיים בלבד)
+
+משורש הריפו: `node --experimental-strip-types --test demo/offline-recovery.test.mjs demo/shift-ledger.test.mjs`. בדיקת הקריסה יוצרת קבצים זמניים בלבד ומפסיקה תהליכי בדיקה ייעודיים ב־SIGKILL אחרי commit ולפני commit. היא אינה שולחת עסקה, אינה מבצעת הפסקת חשמל פיזית ואינה מאשרת התנהגות שב״א. [תנאי קבלה מלאים](../desktop/OFFLINE-READINESS.md).

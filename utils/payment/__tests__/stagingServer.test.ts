@@ -8,7 +8,10 @@ test('run isolated staging API, persistent gateway and provider contract tests',
   expect(files).toEqual(expect.arrayContaining(['gateway.test.mjs', 'medusa.test.mjs', 'hyp.test.mjs', 'rivhit.test.mjs']));
   const output = execFileSync(process.execPath, [
     '--no-warnings', '--experimental-strip-types', '--test', '--test-reporter=tap', ...files,
+    resolve(dir, '../demo/offline-recovery.test.mjs'),
   ], { cwd: dir, encoding:'utf8', timeout:30000, env: { NODE_ENV:'test' } });
   expect(output).toContain('# fail 0');
   expect(output).toContain('# skipped 0');
+  expect(output).toContain('abrupt termination with a card claim or unknown outcome');
+  expect(output).toContain('committed shift, audit and documents survive sudden termination');
 }, 35000);
