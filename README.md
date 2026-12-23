@@ -2,6 +2,8 @@
 
 Private integration workspace for the HYP register track. The active branch is `hyp/integration`. The imported `development` branch is the comparison baseline. The Windows and Web work stays in the original repository.
 
+[Run the Hebrew register simulator and the shift walkthrough](HYP-PILOT.md)
+
 ## What is included
 
 - [Shared base df19b14](https://github.com/youleap-products/medusa-pos/commit/df19b14a010ada1f62c53eb6793f869ce3ff916c)
