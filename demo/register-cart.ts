@@ -7,7 +7,7 @@ function exact(value: unknown, fields: string[]): value is Record<string,unknown
 }
 
 export function parseRegisterCart(input: unknown) {
-  if (!exact(input,['customerId','lines','totalAgorot']) ||
+  if (!exact(input,['customerId','lines','totalAgorot','cashAgorot','cardAgorot']) ||
       typeof input.customerId !== 'string' || !/^customer-([1-9][0-9]?|100)$/.test(input.customerId) ||
       !Array.isArray(input.lines) || !input.lines.length || input.lines.length>prices.size)
     throw Error('INVALID_REGISTER_CART');
@@ -23,7 +23,13 @@ export function parseRegisterCart(input: unknown) {
   }).sort((a,b)=>a.id.localeCompare(b.id));
   const totalAgorot = lines.reduce((sum,line)=>sum+line.quantity*line.unitAgorot,0);
   if (input.totalAgorot !== totalAgorot) throw Error('INVALID_REGISTER_TOTAL');
-  return {customerId:input.customerId,lines,totalAgorot};
+  const {cashAgorot,cardAgorot} = input;
+  if (typeof cashAgorot !== 'number' || !Number.isSafeInteger(cashAgorot) || cashAgorot < 0 ||
+      typeof cardAgorot !== 'number' || !Number.isSafeInteger(cardAgorot) || cardAgorot < 0 ||
+      cashAgorot + cardAgorot !== totalAgorot)
+    throw Error('INVALID_REGISTER_TENDER');
+  // Preserve the allocation on the order while Medusa records a single manual capture.
+  return {customerId:input.customerId,lines,totalAgorot,cashAgorot,cardAgorot};
 }
 
 export function validateRegisterPayment(cart: ReturnType<typeof parseRegisterCart>, payments: unknown) {

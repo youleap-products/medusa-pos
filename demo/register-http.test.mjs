@@ -4,7 +4,7 @@ import {once} from 'node:events';
 import {createCashierServer} from './cashier-server.mjs';
 import {parseRegisterCart} from './register-cart.ts';
 
-const cart={customerId:'customer-9',lines:[{id:'item-2',quantity:1,unitAgorot:14990}],totalAgorot:14990};
+const cart={customerId:'customer-9',lines:[{id:'item-2',quantity:1,unitAgorot:14990}],totalAgorot:14990,cashAgorot:4990,cardAgorot:10000};
 const payload=JSON.stringify({action:'sell',...cart});
 const receipt={state:'sold',orderId:'order_demo',...cart};
 
@@ -23,6 +23,8 @@ test('the register rejects duplicate nested keys, fractional syntax and other or
   let calls=0;
   const post=await connect(t,()=>{calls++;return receipt;});
   for (const body of [
+    payload.replace('"cashAgorot":4990','"cashAgorot":4991'),
+    payload.replace('"cashAgorot":4990','"cashAgorot":50,"cashAgorot":4990'),
     payload.replace('"id":','"id":"item-3","i\\u0064":'),
     payload.replace('"action":','"action":"status","action":'),
     payload.replace('"quantity":1','"quantity":1e0'),
@@ -34,10 +36,10 @@ test('the register rejects duplicate nested keys, fractional syntax and other or
 });
 
 test('the register returns only public fields and never confirms a different customer',async t=>{
-  const responses=[{...receipt,privateData:'hidden'}, {...receipt,customerId:'customer-10'}, {state:'ready'}];
+  const responses=[{...receipt,privateData:'hidden'}, {...receipt,customerId:'customer-10'}, {...receipt,cashAgorot:1,cardAgorot:14989}, {state:'ready'}];
   const post=await connect(t,()=>responses.shift());
   assert.deepEqual(await (await post()).json(),receipt);
-  for (let i=0;i<2;i++) assert.equal((await post()).status,503);
+  for (let i=0;i<3;i++) assert.equal((await post()).status,503);
 });
 
 test('overlapping writes are locked and an existing conflicting sale cannot be retried as a new sale',async t=>{
@@ -58,9 +60,16 @@ test('overlapping writes are locked and an existing conflicting sale cannot be r
   assert.deepEqual(await conflict.json(),{error:'REGISTER_CART_CONFLICT'});
 });
 
-test('an unpaid draft can only be returned by a status read, never as proof of sale',async t=>{
-  const draft={...receipt,state:'draft'};
+for (const state of ['draft','pending']) test(state+' is visible on status only and never as proof of sale',async t=>{
+  const draft={...receipt,state};
   const post=await connect(t,()=>draft);
   assert.deepEqual(await (await post('{"action":"status"}')).json(),draft);
   assert.equal((await post()).status,503);
+});
+
+test('another process holding the store lock is a conflict without exposing database errors',async t=>{
+  const post=await connect(t,()=>{throw Error('DEMO_CYCLE_BUSY');});
+  const response=await post();
+  assert.equal(response.status,409);
+  assert.deepEqual(await response.json(),{error:'BUSY'});
 });

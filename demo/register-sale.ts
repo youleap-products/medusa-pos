@@ -15,13 +15,20 @@ type Cart = {
   customerId: string;
   lines: {id: string; quantity: number; unitAgorot: number}[];
   totalAgorot: number;
+  cashAgorot: number;
+  cardAgorot: number;
 };
 
+type CheckPending = (orderId:string, phase:'reserved'|'captured'|'fulfilled') => Promise<void>;
+
 export async function submitRegisterSale(container: MedusaContainer, existingId: string | null,
-  cart: Cart, readOnly: boolean): Promise<{orderId:string,state:'draft'|'sold'}> {
+  cart: Cart, readOnly: boolean, checkPending:CheckPending): Promise<{orderId:string,state:'draft'|'pending'|'sold'}> {
   if (process.env.POS_DEMO_SEED !== 'yes' || process.env.POS_DEMO_CYCLE !== 'yes' ||
       process.env.NODE_ENV === 'production') throw Error('DEMO_CYCLE_DISABLED');
-  assert.ok(!readOnly || existingId);
+  assert.ok(typeof readOnly==='boolean' && (!readOnly || existingId) && typeof checkPending==='function');
+  assert.ok(Number.isSafeInteger(cart.cashAgorot) && cart.cashAgorot>=0 &&
+    Number.isSafeInteger(cart.cardAgorot) && cart.cardAgorot>=0 &&
+    cart.cashAgorot+cart.cardAgorot===cart.totalAgorot);
   assert.match(cart.customerId,/^customer-([1-9]\d?|100)$/);
   assert.ok(cart.lines.length >= 1 && cart.lines.length <= 3);
   assert.equal(new Set(cart.lines.map(l=>l.id)).size,cart.lines.length);
@@ -98,7 +105,12 @@ export async function submitRegisterSale(container: MedusaContainer, existingId:
       o.region_id===regionId && o.sales_channel_id===salesChannelId && o.currency_code==='ils' &&
       o.status===(o.is_draft_order?OrderStatus.DRAFT:OrderStatus.PENDING) &&
       Number(o.total)===amount && o.items?.length===rows.length);
-    assert.deepEqual(o.metadata.pos_cart,cart);
+    // Orders predating split tender were always cash. Only normalize a
+    // completely absent pair; a partial pair is inconsistent and must fail.
+    const saved = o.metadata.pos_cart;
+    assert.ok(saved && typeof saved==='object' && !Array.isArray(saved));
+    const legacy = !Object.hasOwn(saved,'cashAgorot') && !Object.hasOwn(saved,'cardAgorot');
+    assert.deepEqual(legacy ? {...saved,cashAgorot:cart.totalAgorot,cardAgorot:0} : saved,cart);
     for (const row of rows) {
       const item = o.items.find(i=>i.variant_id===row.variantId);
       assert.ok(item?.id && Number(item.quantity)===row.quantity && Number(item.unit_price)===row.price);
@@ -106,7 +118,6 @@ export async function submitRegisterSale(container: MedusaContainer, existingId:
     return o;
   }
   let order = await read();
-  if (readOnly && !order.is_draft_order) assert.equal(order.fulfillments?.length,1);
   const lines = rows.map(row=>({...row,lineId:order.items.find(i=>i.variant_id===row.variantId)!.id}));
   if (order.is_draft_order) {
     assert.ok(!order.payment_collections?.length && !order.fulfillments?.length);
@@ -119,7 +130,8 @@ export async function submitRegisterSale(container: MedusaContainer, existingId:
     });
     await convertDraftOrderWorkflow(container).run({input:{id:orderId}});
     order = await read();
-    assert.ok(!order.is_draft_order);
+    assert.ok(!order.is_draft_order && lines.every(l=>order.items.some(i=>
+      i.id===l.lineId && i.variant_id===l.variantId)));
   }
   if (!order.fulfillments?.length) {
     // Draft conversion reserves the inventory. An ambiguous reservation must
@@ -130,12 +142,16 @@ export async function submitRegisterSale(container: MedusaContainer, existingId:
         held[0].inventory_item_id===line.inventoryItemId && Number(held[0].quantity)===line.quantity);
     }
     if (!order.payment_collections?.length) {
+      await checkPending(orderId,'reserved');
+      if (readOnly) return {orderId,state:'pending'};
       await createOrderPaymentCollectionWorkflow(container).run({input:{order_id:orderId,amount}});
       order = await read();
     }
     const pc = order.payment_collections[0];
-    assert.ok(order.payment_collections.length===1 && Number(pc.amount)===amount);
+    assert.ok(order.payment_collections.length===1 && pc.id && Number(pc.amount)===amount);
     if (pc.status==='not_paid' && !pc.payments?.length) {
+      await checkPending(orderId,'reserved');
+      if (readOnly) return {orderId,state:'pending'};
       await markPaymentCollectionAsPaid(container).run({input:{
         payment_collection_id:pc.id,order_id:orderId,provider_id:'pp_system_default',
       }});
@@ -144,9 +160,12 @@ export async function submitRegisterSale(container: MedusaContainer, existingId:
   }
   const pc = order.payment_collections?.[0];
   const payment = pc?.payments?.[0];
-  assert.ok(order.payment_collections?.length===1 && pc.payments?.length===1 &&
+  assert.ok(order.payment_collections?.length===1 && pc.id && Number(pc.amount)===amount &&
+    pc.payments?.length===1 && payment?.id &&
     payment?.provider_id==='pp_system_default' && payment.captured_at && Number(payment.amount)===amount);
   if (!order.fulfillments?.length) {
+    await checkPending(orderId,'captured');
+    if (readOnly) return {orderId,state:'pending'};
     await createOrderFulfillmentWorkflow(container).run({input:{
       order_id:orderId,location_id:locationId,shipping_option_id:optionId,
       items:lines.map(l=>({id:l.lineId,quantity:l.quantity})),no_notification:true,metadata:{pos_demo:marker},
@@ -154,14 +173,15 @@ export async function submitRegisterSale(container: MedusaContainer, existingId:
     order = await read();
   }
   const f = order.fulfillments[0];
-  assert.ok(order.fulfillments.length===1 && f.metadata?.pos_demo===marker && !f.canceled_at &&
+  assert.ok(order.fulfillments.length===1 && f.id && f.metadata?.pos_demo===marker && !f.canceled_at &&
     f.location_id===locationId && f.items?.length===lines.length);
   for (const line of lines) {
     const item = f.items.find(i=>i.line_item_id===line.lineId);
     assert.ok(item?.inventory_item_id===line.inventoryItemId && Number(item.quantity)===line.quantity);
   }
   if (!f.delivered_at) {
-    assert.ok(!readOnly);
+    await checkPending(orderId,'fulfilled');
+    if (readOnly) return {orderId,state:'pending'};
     await markOrderFulfillmentAsDeliveredWorkflow(container).run({input:{
       orderId,fulfillmentId:f.id,no_notification:true,
     }});

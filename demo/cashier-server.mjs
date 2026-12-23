@@ -20,8 +20,8 @@ function parseAction(bytes,register) {
   const strings = text.matchAll(/"(?:[^"\\]|\\.)*"\s*(:)?/g);
   if (!data) return;
   const keys = Array.from(strings).filter(m=>m[1]).length;
-  if (register && exact(data,['action','customerId','lines','totalAgorot']) && data.action==='sell' &&
-      Array.isArray(data.lines) && keys===4+3*data.lines.length) {
+  if (register && exact(data,['action','customerId','lines','totalAgorot','cashAgorot','cardAgorot']) && data.action==='sell' &&
+      Array.isArray(data.lines) && keys===6+3*data.lines.length) {
     const {action,...cart}=data;
     return {action,...register.parse(cart)};
   }
@@ -57,10 +57,10 @@ function publicState(result,input) {
 
 function registerState(result,input,register) {
   if (result?.state==='ready' && input.action==='status') return {state:'ready'};
-  const draft=result?.state==='draft' && input.action==='status';
-  if ((!draft && result?.state!=='sold') || !order(result.orderId)) throw Error('INVALID_ORDER');
-  const {customerId,totalAgorot,lines} = result;
-  const cart=register.parse({customerId,totalAgorot,lines});
+  const incomplete=['draft','pending'].includes(result?.state) && input.action==='status';
+  if ((!incomplete && result?.state!=='sold') || !order(result.orderId)) throw Error('INVALID_ORDER');
+  const {customerId,totalAgorot,lines,cashAgorot,cardAgorot} = result;
+  const cart=register.parse({customerId,totalAgorot,lines,cashAgorot,cardAgorot});
   if (input.action==='sell' && JSON.stringify({action:'sell',...cart})!==JSON.stringify(input))
     throw Error('WRONG_ORDER');
   return {state:result.state,orderId:result.orderId,...cart};
@@ -120,6 +120,7 @@ export function createCashierServer({run,register}) {
         return send(200,JSON.stringify(register ? registerState(result,input,register) : publicState(result,input)));
       } finally { busy = false; }
     } catch (error) {
+      if (register && error?.message==='DEMO_CYCLE_BUSY') return fail(409,'BUSY');
       if (register && error?.message==='REGISTER_CART_CONFLICT') return fail(409,'REGISTER_CART_CONFLICT');
       return fail(503,'DEMO_UNAVAILABLE');
     }

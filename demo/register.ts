@@ -15,7 +15,7 @@ type Cart = ReturnType<typeof parseRegisterCart>;
 type Action = {action:'status'} | ({action:'sell'} & Cart);
 
 // Use the seed's exact quantities as a check on all locations, including unsold lines.
-async function checkLevels(db:Client, cart?:Cart) {
+async function checkLevels(db:Client, cart?:Cart, reserved=false) {
   const {rows} = await db.query(`
     SELECT i.sku,s.name,l.stocked_quantity,l.reserved_quantity
     FROM inventory_level l JOIN inventory_item i ON i.id=l.inventory_item_id
@@ -28,14 +28,31 @@ async function checkLevels(db:Client, cart?:Cart) {
       const record=rows.find(r=>r.sku==='DEMO-000'+n && r.name==='You POS HYP Demo '+branch);
       const units=cart?.lines.find(l=>l.id==='item-'+n)?.quantity ?? 0;
       const start=n===1 ? 12 : 2+n+index;
-      assert.equal(Number(record.stocked_quantity),start-(index===0 ? units : 0));
-      assert.equal(Number(record.reserved_quantity),0);
+      assert.equal(Number(record.stocked_quantity),start-(index===0 && !reserved ? units : 0));
+      assert.equal(Number(record.reserved_quantity),index===0 && reserved ? units : 0);
     }
   }
 }
 
-async function reconcile(db:Client, orderId:string, cart:Cart) {
-  assert.deepEqual(await counts(db,marker),{orders:1,payments:1,captures:1,fulfillments:1,returns:0,refunds:0});
+type Phase = 'reserved' | 'captured' | 'fulfilled';
+async function reconcile(db:Client, orderId:string, cart:Cart, phase:Phase) {
+  const paid=phase==='reserved' ? 0 : 1;
+  const fulfilled=phase==='fulfilled';
+  assert.deepEqual(await counts(db,marker),{
+    orders:1,payments:paid,captures:paid,fulfillments:fulfilled ? 1 : 0,returns:0,refunds:0,
+  });
+  await checkLevels(db,cart,!fulfilled);
+  if (!paid) {
+    // A payment session or transaction without a capture needs manual review.
+    const {rows}=await db.query(`
+      SELECT 1 FROM order_transaction WHERE order_id=$1 AND deleted_at IS NULL
+      UNION ALL
+      SELECT 1 FROM payment_session s JOIN order_payment_collection l
+        ON s.payment_collection_id=l.payment_collection_id
+      WHERE l.order_id=$1 AND l.deleted_at IS NULL AND s.deleted_at IS NULL`,[orderId]);
+    assert.equal(rows.length,0);
+    return;
+  }
   const {rows} = await db.query(`
     SELECT p.provider_id,p.currency_code,c.amount * 100 AS captured
     FROM payment p JOIN order_payment_collection l ON l.payment_collection_id=p.payment_collection_id
@@ -46,7 +63,6 @@ async function reconcile(db:Client, orderId:string, cart:Cart) {
       AND (SELECT count(*) FROM order_transaction WHERE order_id=$1 AND deleted_at IS NULL)=1`,[orderId]);
   // The counts assertion above also requires zero refund rows for this order.
   validateRegisterPayment(cart,rows.map(({captured,...p})=>({...p,capturedAgorot:Number(captured),refundedAgorot:0})));
-  await checkLevels(db,cart);
 }
 
 export default async function register({container}:ExecArgs) {
@@ -56,7 +72,11 @@ export default async function register({container}:ExecArgs) {
   const bundle=await readFile('.medusa/register.js');
   const server=createCashierServer({register:{bundle,parse:parseRegisterCart},run:(input:Action)=>withDemoLock(async db=>{
     const find=async ()=>(await db.query(`SELECT id,metadata->'pos_cart' AS cart FROM "order"
-      WHERE metadata->>'pos_demo'=$1 AND deleted_at IS NULL`,[marker])).rows;
+      WHERE metadata->>'pos_demo'=$1 AND deleted_at IS NULL`,[marker])).rows.map(({id,cart})=>{
+      // Only persisted v1 orders without either tender field were all-cash.
+      const legacy=cart && !Object.hasOwn(cart,'cashAgorot') && !Object.hasOwn(cart,'cardAgorot');
+      return {id,cart:legacy ? {...cart,cashAgorot:cart.totalAgorot,cardAgorot:0} : cart};
+    });
     const prior=await find();
     assert.ok(prior.length<=1);
     if (!prior.length) {
@@ -68,15 +88,20 @@ export default async function register({container}:ExecArgs) {
     if (prior.length && !isDeepStrictEqual(cart,prior[0].cart)) {
       throw Error('REGISTER_CART_CONFLICT');
     }
-    const {orderId,state}=await submitRegisterSale(container,prior[0]?.id ?? null,cart,action==='status');
+    const {orderId,state}=await submitRegisterSale(container,prior[0]?.id ?? null,cart,action==='status',
+      (id,phase)=>reconcile(db,id,cart,phase));
     assert.deepEqual(await find(),[{id:orderId,cart}]);
+    if (state==='pending') {
+      assert.equal(action,'status');
+      return {state,orderId,...cart};
+    }
     if (state==='draft') {
       assert.equal(action,'status');
       assert.deepEqual(await counts(db,marker),{orders:1,payments:0,captures:0,fulfillments:0,returns:0,refunds:0});
       await checkLevels(db);
       return {state,orderId,...cart};
     }
-    await reconcile(db,orderId,cart);
+    await reconcile(db,orderId,cart,'fulfilled');
     const receipt={state:'sold',orderId,...cart};
     console.log('REGISTER_X',JSON.stringify(registerReport(receipt)));
     return receipt;
