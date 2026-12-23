@@ -115,3 +115,84 @@ test('reads remain read-only and a damaged closing report fails closed',t=>{
   db.exec("UPDATE north_shift_v1 SET final_report='{}' WHERE event_key='Z'");
   assert.throws(()=>ledger.view(),/SHIFT_HISTORY_MISMATCH/);
 });
+
+const refund = {action:'refund',id:'move-1',orderId:sale.orderId,cashAgorot:4000,cardAgorot:10990,
+  approverId:'manager-north',reason:'החזרת פריט תקין'};
+
+test('refund and movement IDs remain independent, and replay keeps one approved refund through Z and restart',t=>{
+  const file = fixture(t);
+  const first = createShiftLedger(file);
+  first.run(open);
+  first.run(sale);
+  first.run(add);
+  const partial = first.run(refund);
+  assert.equal(partial.report.transactionCount,1);
+  assert.equal(partial.report.netSales,32980);
+  assert.equal(partial.report.expectedCash,11800);
+  assert.equal(partial.report.cashRefunds,4000);
+  assert.equal(partial.report.cardRefunds,10990);
+  assert.deepEqual(partial.audit.slice(-2).map(e=>[e.kind,e.id,e.amount,e.approverId,e.reason]),[
+    ['approve','refund/move-1',14990,refund.approverId,refund.reason],
+    ['refund','refund/move-1',14990,refund.approverId,refund.reason],
+  ]);
+  assert.equal(partial.audit.at(-1).saleId,sale.orderId);
+  first.close();
+  const second = createShiftLedger(file);
+  assert.deepEqual(second.view(),partial);
+  assert.deepEqual(second.run(refund),partial);
+  assert.deepEqual(second.run(add),partial);
+  for (const edit of [{orderId:'order_other'},{cashAgorot:3999,cardAgorot:10991},{reason:'changed'}])
+    assert.throws(()=>second.run({...refund,...edit}),/SHIFT_RETRY_CONFLICT/);
+  const remaining = {...refund,id:'return-2',cashAgorot:6000,cardAgorot:26980,reason:'החזרת פריט פגום'};
+  second.run(remaining);
+  const closed = second.run({action:'Z',counted:5800});
+  assert.equal(closed.report.variance,0);
+  assert.equal(closed.report.netSales,0);
+  assert.equal(closed.report.transactionCount,1);
+  assert.equal(closed.report.cashRefunds,sale.cashAgorot);
+  assert.equal(closed.report.cardRefunds,sale.cardAgorot);
+  second.close();
+  const third = createShiftLedger(file);
+  t.after(()=>third.close());
+  assert.deepEqual(third.view(),closed);
+  assert.deepEqual(third.run(refund),closed);
+  assert.deepEqual(third.run(remaining),closed);
+  assert.equal(closed.audit.filter(e=>e.approvedKind==='refund').length,2);
+  assert.equal(closed.audit.filter(e=>e.kind==='refund').length,2);
+});
+
+test('unauthorized, excessive and malformed refunds leave no approval or balance change',t=>{
+  const ledger = createShiftLedger(fixture(t));
+  t.after(()=>ledger.close());
+  ledger.run(open);
+  assert.throws(()=>ledger.run(refund));
+  ledger.run(sale);
+  const paid = ledger.run(refund);
+  const next = {...refund,id:'return-2'};
+  for (const edit of [{approverId:'cashier-north'},{approverId:'manager-south'},{reason:'   '},
+    {orderId:'order_other'},{id:'id/move'},{id:'x'.repeat(65)},{cashAgorot:-1},{cardAgorot:0.1},
+    {cashAgorot:0,cardAgorot:0},{cashAgorot:6001,cardAgorot:0},{cashAgorot:0,cardAgorot:26981}]) {
+    assert.throws(()=>ledger.run({...next,...edit}));
+    assert.deepEqual(ledger.view(),paid);
+  }
+  const empty = ledger.run({...take,amount:11000});
+  assert.throws(()=>ledger.run(next));
+  assert.deepEqual(ledger.view(),empty);
+  assert.equal(ledger.run({...next,cashAgorot:0}).report.expectedCash,0);
+});
+
+test('a retry or restart cannot duplicate, reprice or lose synthetic documents',t=>{
+  const file=fixture(t);
+  const sale={id:'demo/sale',totalAgorot:14990};
+  const refund={id:'demo/return',totalAgorot:14990};
+  let ledger=createShiftLedger(file);
+  ledger.persistDocuments([sale]);
+  ledger.close();
+  ledger=createShiftLedger(file);
+  ledger.persistDocuments([sale,refund]);
+  assert.throws(()=>ledger.persistDocuments([sale]));
+  assert.throws(()=>ledger.persistDocuments([sale,refund,refund]));
+  assert.throws(()=>ledger.persistDocuments([{...sale,totalAgorot:14989},refund]));
+  ledger.persistDocuments([sale,refund]);
+  ledger.close();
+});

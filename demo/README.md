@@ -79,7 +79,7 @@ sha256sum /tmp/pos-demo.tgz
 
 ```bash
 node demo/build-register.mjs
-cp demo/{cycle,sale,return,reconcile,tenders,register,register-sale,register-cart}.ts store/src/scripts/
+cp demo/{cycle,sale,return,reconcile,tenders,register,register-sale,register-cart,register-return,register-cancel}.ts store/src/scripts/
 cd store
 node_modules/.bin/tsc --noEmit
 POS_DEMO_REGISTER=yes POS_DEMO_SEED=yes POS_DEMO_CYCLE=yes MEDUSA_DISABLE_TELEMETRY=true node --experimental-strip-types node_modules/.bin/medusa exec ./src/scripts/register.ts
@@ -123,3 +123,20 @@ POS_DEMO_REGISTER=yes POS_DEMO_SEED=yes POS_DEMO_CYCLE=yes MEDUSA_DISABLE_TELEME
 יומן המשמרת המקומי נשמר בתיקיית `.medusa` של החנות. לשחזור על עותק חדש של מסד נקי בוחרים מזהה מקומי חדש ב־`POS_DEMO_SHIFT_FIXTURE` ומשאירים אותו קבוע בכל התהליכים ובכל הפעלה חוזרת מול אותו מסד, כולל בדיקת תחרות. ברירת המחדל היא north. הזמנות ומסירה נבדקות מול Medusa לפני חישוב הדוח. הסגירה חסומה כשיש מכירה לא גמורה.
 
 מתוך store מריצים `python ../demo/check-register.py --close-shift`. לאחר איתחול תהליך הקופה על אותו מסד ואותו יומן מריצים `python ../demo/check-register.py --verify-closed` ומשווים את מזהי Z. לכל שאר הפקודות משורש הריפו ניתן להריץ את בדיקת הקופה משם עם נתיב קובץ מתאים. הבדיקה קוראת את קודי הדמו המקומיים בלבד.
+
+### ביטולים, החזרות והתאמת מסמכי דמו
+
+כל תרחיש כאן מתחיל בחנות דמו מקומית נקייה עם יומן משלו. שומרים את מזהה היומן ואת המסד בעת הפעלה מחדש באותו תרחיש. הפקודות הבאות מורצות מתוך store עם Node 24 ו־Playwright. כשמפעילים תהליך קופה חלופי משתמשים באותם דגלי דמו מקומיים, ללא גישה חיצונית.
+
+* **החזרות** מריצים `python ../demo/check-register.py` ואז `python ../demo/check-returns.py`. המשמרת חייבת להישאר פתוחה ביניהן. הזיכוי המדומה נרשם קודם כנגד יתרת האשראי, ואז כנגד המזומן. פריט פגום נקלט כמוצר פגום ב־Medusa ואינו חוזר למדף. דוח Z נבדק מול המסמכים והיתרות בכסף ובמלאי. לא מופק מסמך חשבונאי.
+* **הפסקה באמצע ההחזרה** מכינים עותק מקומי נפרד לפי הפקודות למטה. מפעילים את test-return-pause.ts במקום register.ts. מריצים `python ../demo/check-register.py` ואז `python ../demo/check-returns.py --pause`. עוצרים את תהליך הקופה בלבד ומפעילים מחדש את register.ts המקורי. מריצים `python ../demo/check-returns.py --resume`. נדרש אישור מנהל מחדש להשלמת הזיכוי.
+* **ביטול לפני מסירה** מתחילים בבדיקת הפסקה אחרי שריון או רישום התשלום עם `--pending`. אחרי הפעלה מחדש של הקופה המקורית מריצים `python ../demo/check-cancel.py` במקום המשך המכירה. נבדקים ביטול באישור מנהל, היעדר מכירה כפולה, מסמך ביטול יחיד וסגירה.
+* **שתי עמדות תוכנה** מפעילים תהליכים נפרדים על 8790 ו־8791 כמתואר למעלה. מריצים `python ../demo/check-register.py` ואחריו `POS_DEMO_REGISTER=yes node --experimental-strip-types ../demo/check-refund-race.mjs`. מוודאים בידוד קודי גישה, חסימת בקשות מתחרות לאותו פריט, ניסיון חוזר מהעמדה השנייה והתאמת מסמכים ודוח Z. משתמשים במסד אחר לבדיקת התחרות על המכירה עצמה.
+
+```bash
+(
+  set -eC
+  sed "/if (current.state==='received') {/a\\    throw Error('TEST_PAUSE');" src/scripts/register-return.ts >src/scripts/test-return.ts
+  sed "s|from './register-return'|from './test-return'|" src/scripts/register.ts >src/scripts/test-return-pause.ts
+)
+```

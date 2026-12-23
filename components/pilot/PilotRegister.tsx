@@ -5,6 +5,7 @@ import { PilotOperations } from '@/components/hyp/PilotOperations';
 import { pilotCustomers, pilotProducts } from '@/utils/inventory/pilotCatalog';
 import { createPilotBook } from '@/utils/inventory/pilotBook';
 import { changeQuantity, lookup, quote, type Quantities } from './registerCart';
+import { DemoDocuments } from './DemoDocuments';
 import { RegisterShift } from './RegisterShift';
 import { MedusaCheckout, medusaDemo } from './MedusaCheckout';
 
@@ -49,6 +50,8 @@ export function PilotRegister({ onExit }: { onExit: () => void }) {
     setAccess({pin, open});
     if (!open) setLocked(true);
   }, []);
+  const [refunds, refreshReport] = useReducer((n: number) => n + 1, 0);
+  const [canceled, setCanceled] = useState(false);
   const [sold, setSold] = useState(false);
   const [quantities, setQuantities] = useState<Quantities>({});
   const [customerId, setCustomerId] = useState('guest');
@@ -219,13 +222,16 @@ export function PilotRegister({ onExit }: { onExit: () => void }) {
                   <Action title="+" label={'הוספה ' + item.name} disabled={locked || quantities[item.id] >= availableFor(item.id)} onPress={() => change(item, 1)} />
                 </View>
               ))}
-              <Text style={s.heading}>{sold ? 'שולם בדמו' : 'לתשלום'} {money(cart.totalAgorot)}</Text>
-              {locked && !sold && <Text style={s.warning}>{medusaDemo && !access.open ? 'נדרשת משמרת פתוחה למכירה.' : 'הסל נעול עד לסיום הטיפול בתשלום.'}</Text>}
+              <Text style={s.heading}>{canceled ? 'בוטל בדמו' : sold ? 'שולם בדמו' : 'לתשלום'} {money(cart.totalAgorot)}</Text>
+              {locked && !sold && !canceled && <Text style={s.warning}>{medusaDemo && !access.open ? 'נדרשת משמרת פתוחה למכירה.' : 'הסל נעול עד לסיום הטיפול בתשלום.'}</Text>}
             </View>
             {medusaDemo ? <>
-              <RegisterShift onAccess={onAccess} revision={sold ? 1 : 0} />
+              <RegisterShift onAccess={onAccess} revision={refunds + (sold || canceled ? 1 : 0)} />
+              {!!access.pin && <DemoDocuments cashierPin={access.pin}
+                revision={(refunds + (sold || canceled ? 1 : 0)) * 2 + Number(access.open)} />}
               {!!access.pin && <MedusaCheckout
               key={access.open ? 'active' : 'readonly'}
+              onRefund={refreshReport}
               cashierPin={access.pin}
               shiftOpen={access.open}
               cart={{customerId:customer.id,lines:cart.lines,totalAgorot:cart.totalAgorot}}
@@ -235,6 +241,7 @@ export function PilotRegister({ onExit }: { onExit: () => void }) {
                 setQuantities(Object.fromEntries(saved.lines.map(line => [line.id,line.quantity])));
                 setMessage('');
                 setSold(saved.state === 'sold');
+                setCanceled(saved.state === 'canceled');
               }}
             />}
             </> : <PilotOperations

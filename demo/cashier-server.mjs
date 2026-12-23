@@ -9,7 +9,7 @@ const amount = n => Number.isSafeInteger(n) && n >= 0;
 const split = ({cashAgorot,cardAgorot}) =>
   amount(cashAgorot) && amount(cardAgorot) && cashAgorot + cardAgorot === 100000;
 
-function parseAction(bytes,register,isShift) {
+function parseAction(bytes,register,isShift,isReturn,isCancel) {
   const text = new TextDecoder('utf-8',{fatal:true}).decode(bytes);
   const data = JSON.parse(text, (_,value,context) => {
     if (typeof value === 'number' && !/^\d+$/.test(context.source)) throw Error('INTEGER_REQUIRED');
@@ -20,6 +20,17 @@ function parseAction(bytes,register,isShift) {
   const strings = text.matchAll(/"(?:[^"\\]|\\.)*"\s*(:)?/g);
   if (!data) return;
   const keys = Array.from(strings).filter(m=>m[1]).length;
+  if (isCancel) {
+    if (keys===2 && data.action==='cancel' && order(data.orderId) && exact(data,['action','orderId'])) return data;
+    return;
+  }
+  if (isReturn) {
+    if (!order(data.orderId)) return;
+    if (keys===2 && data.action==='status' && exact(data,['action','orderId'])) return data;
+    if (keys===9 && data.action==='return' && exact(data,['action','orderId','request']) &&
+        exact(data.request,['id','itemId','quantity','condition','cashAgorot','cardAgorot'])) return data;
+    return;
+  }
   if (isShift) {
     if (keys!==Object.keys(data).length) return;
     if (['status','X'].includes(data.action) && exact(data,['action'])) return data;
@@ -67,7 +78,7 @@ function publicState(result,input) {
 
 function registerState(result,input,register) {
   if (result?.state==='ready' && input.action==='status') return {state:'ready'};
-  const incomplete=['draft','pending'].includes(result?.state) && input.action==='status';
+  const incomplete=['draft','pending','canceled'].includes(result?.state) && input.action==='status';
   if ((!incomplete && result?.state!=='sold') || !order(result.orderId)) throw Error('INVALID_ORDER');
   const {customerId,totalAgorot,lines,cashAgorot,cardAgorot} = result;
   const cart=register.parse({customerId,totalAgorot,lines,cashAgorot,cardAgorot});
@@ -79,11 +90,13 @@ function registerState(result,input,register) {
 export function createCashierServer({run,register}) {
   if (typeof run !== 'function') throw Error('DEMO_RUNNER_REQUIRED');
   let busy = false;
+  let reading;
   return createServer({requestTimeout:15000,headersTimeout:8000},async (req,res)=>{
     const send = (status,body,type='application/json')=>{
       res.writeHead(status,{
         'Content-Type':type+'; charset=utf-8',
         'Cache-Control':'no-store',
+        ...(register?.auth && {'X-POS-Station':'demo-north-'+req.socket.localPort}),
         'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'",
         'Cross-Origin-Resource-Policy':'same-origin',
         'X-Content-Type-Options':'nosniff',
@@ -107,7 +120,10 @@ export function createCashierServer({run,register}) {
         return send(200,data,html ? 'text/html' : 'text/javascript');
       }
       const isShift=!!register?.auth && req.url==='/shift';
-      if (req.method !== 'POST' || (!isShift && req.url !== (register ? '/register' : '/cashier'))) return fail(404,'NOT_FOUND');
+      const isReturn=!!register?.auth && req.url==='/returns';
+      const isCancel=!!register?.auth && req.url==='/cancel';
+      const isDocuments=!!register?.auth && req.url==='/documents';
+      if (req.method !== 'POST' || (!isDocuments && !isCancel && !isReturn && !isShift && req.url !== (register ? '/register' : '/cashier'))) return fail(404,'NOT_FOUND');
       if (header('origin') !== 'http://'+host || header('x-pos-demo') !== 'cashier')
         return fail(403,'ORIGIN_REQUIRED');
       if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(header('content-type') ?? '') ||
@@ -121,24 +137,45 @@ export function createCashierServer({run,register}) {
         chunks.push(bytes);
       }
       let input;
-      try { input = parseAction(Buffer.concat(chunks),register,isShift); }
+      try { input = parseAction(Buffer.concat(chunks),register,isShift,isReturn,isCancel); }
       catch { return fail(400,'INVALID_ACTION'); }
-      if (!input) return fail(400,'INVALID_ACTION');
+      if (!input || (isDocuments && input.action!=='status')) return fail(400,'INVALID_ACTION');
       if (register?.auth) {
         register.auth.cashier(header('x-cashier-pin'));
-        if (isShift && ['in','out'].includes(input.action)) {
+        if (isCancel || (isShift && ['in','out'].includes(input.action)) || (isReturn && input.action==='return')) {
           input.approverId=register.auth.manager(header('x-manager-pin'));
         }
       }
+      // A post-sale refresh of returns may coincide with the cashier requesting
+      // a report. Wait for a local read to finish before dispatching the next
+      // command. Overlapping writes still conflict and are never auto-replayed.
+      while (reading) {
+        await reading.promise;
+        if (res.destroyed) return;
+      }
       if (busy) return fail(409,'BUSY');
+      if (register?.auth && input.action==='status') reading=Promise.withResolvers();
       busy = true;
       try {
+        if (isDocuments) return send(200,JSON.stringify(await register.documents()));
+        if (isCancel) {
+          const result=await register.cancel(input);
+          if (result?.orderId!==input.orderId || result.state!=='canceled') throw Error('INVALID_ORDER');
+          return send(200,JSON.stringify(registerState(result,{action:'status'},register)));
+        }
+        if (isReturn) return send(200,JSON.stringify(await register.returns(input)));
         if (isShift) return send(200,JSON.stringify(await register.shift(input)));
         const result = await run(input);
         return send(200,JSON.stringify(register ? registerState(result,input,register) : publicState(result,input)));
-      } finally { busy = false; }
+      } finally {
+        busy = false;
+        reading?.resolve();
+        reading=undefined;
+      }
     } catch (error) {
       if (register && error?.message==='SHIFT_ACCESS_DENIED') return fail(403,'SHIFT_ACCESS_DENIED');
+      if (register && ['REFUND_CONFLICT','INVALID_REFUND_REQUEST','REFUND_LIMIT'].includes(error?.message))
+        return fail(409,'REFUND_CONFLICT');
       if (register && error?.message==='SHIFT_CONFLICT') return fail(409,'SHIFT_CONFLICT');
       if (register && error?.message==='DEMO_CYCLE_BUSY') return fail(409,'BUSY');
       if (register && error?.message==='REGISTER_CART_CONFLICT') return fail(409,'REGISTER_CART_CONFLICT');

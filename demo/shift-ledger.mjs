@@ -32,11 +32,16 @@ function command(input) {
       requireValid(typeof id === 'string' && /^[A-Za-z0-9_:-]{1,128}$/.test(id) && approverId === manager);
       money(amount);
       return {action,id,amount,approverId,reason:note()};
+    case 'refund':
     case 'sale':
-      exact('orderId','cashAgorot','cardAgorot');
+      exact('orderId','cashAgorot','cardAgorot',...(action === 'refund' ? ['id','approverId','reason'] : []));
       requireValid(typeof orderId === 'string' && /^order_[A-Za-z0-9_-]{1,128}$/.test(orderId));
       money(cashAgorot);
       money(cardAgorot);
+      if (action === 'refund') {
+        requireValid(typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id) && approverId === manager);
+        return {action,id,orderId,cashAgorot,cardAgorot,approverId,reason:note()};
+      }
       return {action,orderId,cashAgorot,cardAgorot};
     case 'X':
       exact();
@@ -56,6 +61,13 @@ function apply(shift, event) {
       return shift.open(event.opening);
     case 'sale':
       return shift.sale(event.orderId,event.cashAgorot,event.cardAgorot);
+    case 'refund': {
+      // The slash is forbidden in drawer movement and order IDs.
+      const request = {kind:'refund',id:'refund/'+event.id,saleId:event.orderId,
+        cash:event.cashAgorot,card:event.cardAgorot};
+      const grant = shift.approve(event.approverId,request,event.reason);
+      return shift.refund(request,grant);
+    }
     case 'in':
     case 'out': {
       const request = {kind:event.action,id:event.id,amount:event.amount};
@@ -74,6 +86,10 @@ export function createShiftLedger(filename) {
   db.exec(`
     PRAGMA busy_timeout = 5000;
     PRAGMA synchronous = FULL;
+    CREATE TABLE IF NOT EXISTS north_documents_v1(
+      id TEXT PRIMARY KEY,
+      payload TEXT NOT NULL
+    ) STRICT;
     CREATE TABLE IF NOT EXISTS north_shift_v1(
       seq INTEGER PRIMARY KEY,
       event_key TEXT NOT NULL UNIQUE,
@@ -89,7 +105,7 @@ export function createShiftLedger(filename) {
     let at = 0;
     const shift = createPilotShift({
       branchId:'north', registerId:'demo-north', operatorId:'cashier-north',
-      approvers:[{id:manager,branchId:'north',role:'manager'}],
+      approvers:[{id:manager,branchId:'north',role:'manager',canRefundCard:true}],
       now:()=>at,
     });
     const rows = entries.all();
@@ -106,6 +122,7 @@ export function createShiftLedger(filename) {
       // X is an interim snapshot: repeated reads without a new movement reuse its ID.
       const last = rows.at(-1);
       const key = next.action === 'sale' ? 'sale:'+next.orderId :
+        next.action === 'refund' ? 'refund:'+next.id :
         next.id ? 'move:'+next.id :
         next.action === 'X' ? (report?.kind === 'X' ? last.event_key : 'X:'+rows.length) : next.action;
       const recorded = rows.find(row=>row.event_key === key);
@@ -136,5 +153,27 @@ export function createShiftLedger(filename) {
       throw error;
     }
   }
-  return {run,view:()=>evaluate(),close:()=>db.close()};
+  // Only trusted, reconciled server projections reach this journal. A retry
+  // may append documents but cannot change or silently drop an existing one.
+  function persistDocuments(documents) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const put=db.prepare('INSERT INTO north_documents_v1(id,payload) VALUES(?,?) ON CONFLICT(id) DO NOTHING');
+      const expected=new Map();
+      for (const doc of documents) {
+        if (typeof doc.id!=='string' || !doc.id || expected.has(doc.id)) throw Error('DUPLICATE_DOCUMENT');
+        const payload=JSON.stringify(doc);
+        expected.set(doc.id,payload);
+        put.run(doc.id,payload);
+      }
+      const rows=db.prepare('SELECT id,payload FROM north_documents_v1 ORDER BY rowid').all();
+      if (rows.length!==expected.size || rows.some(row=>expected.get(row.id)!==row.payload))
+        throw Error('DOCUMENT_HISTORY_MISMATCH');
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+  return {run,view:()=>evaluate(),persistDocuments,close:()=>db.close()};
 }

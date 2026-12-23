@@ -47,3 +47,32 @@ test('north server authenticates both operators and only accepts shift commands 
   assert.deepEqual(await send(move,cashier,manager),receipt);
   assert.equal(receipt.data.audit.filter(e=>e.kind==='approve').length,1);
 });
+
+test('a slow return-history read cannot discard the following Z command',async t=>{
+  const auth=createShiftAuth();
+  const started=Promise.withResolvers();
+  const release=Promise.withResolvers();
+  let closures=0;
+  const server=createCashierServer({run:async()=>{},register:{
+    auth,
+    returns:async()=>{started.resolve();await release.promise;return {completed:[],pending:null};},
+    shift:async input=>{assert.equal(input.action,'Z');closures++;return {state:'closed'};},
+  }});
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>server.close());
+  const origin='http://127.0.0.1:'+server.address().port;
+  const post=(path,body)=>fetch(origin+path,{method:'POST',headers:{
+    origin,'content-type':'application/json','x-pos-demo':'cashier','x-cashier-pin':auth.pins.cashier,
+  },body:JSON.stringify(body)});
+  const read=post('/returns',{action:'status',orderId:'order_one'});
+  await started.promise;
+  const incoming=once(server,'request');
+  const close=post('/shift',{action:'Z',counted:0,reason:''});
+  await incoming;
+  assert.equal(closures,0);
+  release.resolve();
+  assert.equal((await read).status,200);
+  assert.equal((await close).status,200);
+  assert.equal(closures,1);
+});

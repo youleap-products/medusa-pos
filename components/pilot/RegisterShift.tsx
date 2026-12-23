@@ -32,22 +32,28 @@ async function post(command: Command, pin: string, manager: string): Promise<Sna
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), 15000);
   try {
-    const response = await fetch(origin + '/shift', {
-      method: 'POST', headers, body: JSON.stringify(command), credentials: 'omit', cache: 'no-store',
-      mode: 'same-origin', redirect: 'error', signal: abort.signal,
-    });
-    if (response.status !== 200 || !response.headers.get('content-type')?.startsWith('application/json')) throw Error();
-    const row: Snapshot = await response.json();
-    if (!Array.isArray(row?.audit) || !['new','open','closed'].includes(row.state)) throw Error();
-    const r = row.report;
-    if (row.state === 'new') {
-      if (r !== null) throw Error();
-    } else if (!r || r.branchId !== 'north' || r.kind !== (row.state === 'open' ? 'X' : 'Z') ||
-        ![r.opening,r.cashSales,r.cardSales,r.cashIn,r.cashOut,r.expectedCash,r.transactionCount]
-          .every(n => Number.isSafeInteger(n) && n >= 0) ||
-        (r.kind === 'Z' && (typeof r.counted !== 'number' || !Number.isSafeInteger(r.counted) ||
-          r.variance !== r.counted - r.expectedCash))) throw Error();
-    return row;
+    for (let n=0; ; n++) {
+      const response = await fetch(origin + '/shift', {
+        method: 'POST', headers, body: JSON.stringify(command), credentials: 'omit', cache: 'no-store',
+        mode: 'same-origin', redirect: 'error', signal: abort.signal,
+      });
+      if (command.action==='status' && response.status===409 && n<5) {
+        await new Promise(resolve=>setTimeout(resolve,250*(n+1)));
+        continue;
+      }
+      if (response.status !== 200 || !response.headers.get('content-type')?.startsWith('application/json')) throw Error();
+      const row: Snapshot = await response.json();
+      if (!Array.isArray(row?.audit) || !['new','open','closed'].includes(row.state)) throw Error();
+      const r = row.report;
+      if (row.state === 'new') {
+        if (r !== null) throw Error();
+      } else if (!r || r.branchId !== 'north' || r.kind !== (row.state === 'open' ? 'X' : 'Z') ||
+          ![r.opening,r.cashSales,r.cardSales,r.cashIn,r.cashOut,r.expectedCash,r.transactionCount]
+            .every(n => Number.isSafeInteger(n) && n >= 0) ||
+          (r.kind === 'Z' && (typeof r.counted !== 'number' || !Number.isSafeInteger(r.counted) ||
+            r.variance !== r.counted - r.expectedCash))) throw Error();
+      return row;
+    }
   } finally { clearTimeout(timer); }
 }
 
