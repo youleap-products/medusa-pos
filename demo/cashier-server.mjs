@@ -9,7 +9,7 @@ const amount = n => Number.isSafeInteger(n) && n >= 0;
 const split = ({cashAgorot,cardAgorot}) =>
   amount(cashAgorot) && amount(cardAgorot) && cashAgorot + cardAgorot === 100000;
 
-function parseAction(bytes,register) {
+function parseAction(bytes,register,isShift) {
   const text = new TextDecoder('utf-8',{fatal:true}).decode(bytes);
   const data = JSON.parse(text, (_,value,context) => {
     if (typeof value === 'number' && !/^\d+$/.test(context.source)) throw Error('INTEGER_REQUIRED');
@@ -20,6 +20,16 @@ function parseAction(bytes,register) {
   const strings = text.matchAll(/"(?:[^"\\]|\\.)*"\s*(:)?/g);
   if (!data) return;
   const keys = Array.from(strings).filter(m=>m[1]).length;
+  if (isShift) {
+    if (keys!==Object.keys(data).length) return;
+    if (['status','X'].includes(data.action) && exact(data,['action'])) return data;
+    if (data.action==='open' && exact(data,['action','opening']) && amount(data.opening)) return data;
+    if (data.action==='Z' && exact(data,['action','counted','reason']) && amount(data.counted) &&
+        typeof data.reason==='string') return data;
+    if (['in','out'].includes(data.action) && exact(data,['action','id','amount','reason']) &&
+        amount(data.amount) && data.amount>0 && typeof data.reason==='string' && typeof data.id==='string') return data;
+    return;
+  }
   if (register && exact(data,['action','customerId','lines','totalAgorot','cashAgorot','cardAgorot']) && data.action==='sell' &&
       Array.isArray(data.lines) && keys===6+3*data.lines.length) {
     const {action,...cart}=data;
@@ -96,7 +106,8 @@ export function createCashierServer({run,register}) {
         const data = await readFile(new URL(html ? 'cashier.html' : 'cashier.js',import.meta.url));
         return send(200,data,html ? 'text/html' : 'text/javascript');
       }
-      if (req.method !== 'POST' || req.url !== (register ? '/register' : '/cashier')) return fail(404,'NOT_FOUND');
+      const isShift=!!register?.auth && req.url==='/shift';
+      if (req.method !== 'POST' || (!isShift && req.url !== (register ? '/register' : '/cashier'))) return fail(404,'NOT_FOUND');
       if (header('origin') !== 'http://'+host || header('x-pos-demo') !== 'cashier')
         return fail(403,'ORIGIN_REQUIRED');
       if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(header('content-type') ?? '') ||
@@ -110,16 +121,25 @@ export function createCashierServer({run,register}) {
         chunks.push(bytes);
       }
       let input;
-      try { input = parseAction(Buffer.concat(chunks),register); }
+      try { input = parseAction(Buffer.concat(chunks),register,isShift); }
       catch { return fail(400,'INVALID_ACTION'); }
       if (!input) return fail(400,'INVALID_ACTION');
+      if (register?.auth) {
+        register.auth.cashier(header('x-cashier-pin'));
+        if (isShift && ['in','out'].includes(input.action)) {
+          input.approverId=register.auth.manager(header('x-manager-pin'));
+        }
+      }
       if (busy) return fail(409,'BUSY');
       busy = true;
       try {
+        if (isShift) return send(200,JSON.stringify(await register.shift(input)));
         const result = await run(input);
         return send(200,JSON.stringify(register ? registerState(result,input,register) : publicState(result,input)));
       } finally { busy = false; }
     } catch (error) {
+      if (register && error?.message==='SHIFT_ACCESS_DENIED') return fail(403,'SHIFT_ACCESS_DENIED');
+      if (register && error?.message==='SHIFT_CONFLICT') return fail(409,'SHIFT_CONFLICT');
       if (register && error?.message==='DEMO_CYCLE_BUSY') return fail(409,'BUSY');
       if (register && error?.message==='REGISTER_CART_CONFLICT') return fail(409,'REGISTER_CART_CONFLICT');
       return fail(503,'DEMO_UNAVAILABLE');

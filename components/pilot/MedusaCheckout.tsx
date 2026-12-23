@@ -18,14 +18,14 @@ function splitTender(value: string, total: number): Tender | null {
   return cashAgorot <= total ? { cashAgorot, cardAgorot: total - cashAgorot } : null;
 }
 
-async function post(input: Request): Promise<Receipt | null> {
+async function post(input: Request, cashierPin: string): Promise<Receipt | null> {
   if (!medusaDemo || typeof window === 'undefined' || window.location.origin !== origin) throw Error();
   const abort = new AbortController();
   const timeout = setTimeout(() => abort.abort(), 45000);
   try {
     const response = await fetch(origin + '/register', {
       method: 'POST', credentials: 'omit', mode: 'same-origin', redirect: 'error', cache: 'no-store',
-      headers: { 'Content-Type': 'application/json', 'X-POS-Demo': 'cashier' },
+      headers: { 'Content-Type': 'application/json', 'X-POS-Demo': 'cashier', 'X-Cashier-Pin': cashierPin },
       body: JSON.stringify(input), signal: abort.signal,
     });
     if (response.status !== 200 || response.redirected || !response.headers.get('content-type')?.startsWith('application/json')) throw Error();
@@ -51,7 +51,8 @@ async function post(input: Request): Promise<Receipt | null> {
   } finally { clearTimeout(timeout); }
 }
 
-export function MedusaCheckout({ cart, onLockChange, onRestore }: {
+export function MedusaCheckout({ cart, onLockChange, onRestore, cashierPin, shiftOpen }: {
+  cashierPin: string; shiftOpen: boolean;
   cart: Cart; onLockChange: (locked: boolean) => void; onRestore: (cart: Receipt) => void;
 }) {
   const [receipt, setReceipt] = useState<Receipt | null>(null);
@@ -66,7 +67,7 @@ export function MedusaCheckout({ cart, onLockChange, onRestore }: {
   const tender = receipt
     ? { cashAgorot: receipt.cashAgorot, cardAgorot: receipt.cardAgorot }
     : splitTender(cash, cart.totalAgorot);
-  const canSell = ready && !busy && !!tender && receipt?.state !== 'sold' && cart.lines.length > 0 && cart.customerId !== 'guest';
+  const canSell = shiftOpen && ready && !busy && !!tender && receipt?.state !== 'sold' && cart.lines.length > 0 && cart.customerId !== 'guest';
 
   async function request(input: Request) {
     if (sending.current || (input.action === 'sell' && !canSell)) return;
@@ -77,12 +78,12 @@ export function MedusaCheckout({ cart, onLockChange, onRestore }: {
     setMessage(input.action === 'sell' ? 'רושמים עסקת דמו…' : 'בודקים את מצב העסקה…');
     try {
       let row: Receipt | null;
-      try { row = await post(input); }
+      try { row = await post(input, cashierPin); }
       catch {
         if (input.action !== 'sell' || !alive.current) throw Error();
         // The write may already have committed. Read the register, never resend payment.
         setMessage('התשובה לא התקבלה. בודקים מה נשמר בשרת…');
-        row = await post({action:'status'});
+        row = await post({action:'status'}, cashierPin);
       }
       if (!alive.current) return;
       if (row) {
@@ -99,6 +100,8 @@ export function MedusaCheckout({ cart, onLockChange, onRestore }: {
           setReady(true);
           setMessage('נשמרה טיוטה ללא תשלום. בדקו את הלקוח והסל לפני אישור המשך.');
         } else setMessage(matches ? 'המכירה נרשמה בחנות הדמו.' : 'מוצגת העסקה השמורה בעמדה. בדקו את פרטי ההזמנה.');
+      } else if (!shiftOpen) {
+        setMessage('המשמרת סגורה.');
       } else if (input.action === 'status' && !receipt) {
         setReady(true);
         onLockChange(false);
@@ -136,7 +139,7 @@ export function MedusaCheckout({ cart, onLockChange, onRestore }: {
       {tender
         ? <Text testID="medusaSplit" style={s.text}>מזומן {money(tender.cashAgorot)} · אשראי {money(tender.cardAgorot)}</Text>
         : <Text accessibilityRole="alert" style={s.error}>יש להזין סכום בין 0 ל־{money(cart.totalAgorot)} עם עד שתי ספרות אחרי הנקודה.</Text>}
-      {receipt?.state !== 'sold' && <>
+      {shiftOpen && receipt?.state !== 'sold' && <>
         {ready && cart.customerId === 'guest' && <Text style={s.text}>בחרו לקוח דמו כדי להמשיך.</Text>}
         <Pressable testID="medusaSell" accessibilityRole="button" disabled={!canSell}
           accessibilityState={{disabled:!canSell}} style={[s.button,!canSell && s.disabled]}

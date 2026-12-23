@@ -1,6 +1,8 @@
 """Playwright smoke test for PilotRegister on a fresh disposable local demo."""
 import argparse
+import json
 import os
+from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 parser = argparse.ArgumentParser()
@@ -8,7 +10,15 @@ mode = parser.add_mutually_exclusive_group()
 mode.add_argument("--offline", action="store_true", help="Start without the local verification lanes")
 mode.add_argument("--pending", action="store_true", help="Run with a local interruption after capture")
 mode.add_argument("--resume", metavar="ORDER_ID", help="Continue after restarting with lanes online")
+mode.add_argument("--verify-closed", action="store_true", help="Inspect a closed shift after a process restart")
+parser.add_argument("--close-shift", action="store_true", help="Exercise drawer movements, X and Z after sale")
 args = parser.parse_args()
+if args.close_shift and (args.offline or args.pending or args.verify_closed):
+    parser.error("--close-shift needs an uninterrupted sale or --resume")
+
+# Only the isolated local process creates these short-lived, synthetic test codes.
+pins = json.loads((Path(__file__).resolve().parent.parent / "store/.medusa/shift-8790.json").read_text(encoding="utf-8"))
+variance_reason = "הפרש שקל בספירת דמו"
 
 origin = "http://127.0.0.1:8790"
 endpoint = origin + "/register"
@@ -30,9 +40,80 @@ with sync_playwright() as playwright:
     page.on("pageerror", lambda e: errors.append(str(e)))
     find = page.get_by_test_id
 
-    def post(body):
-        return page.request.post(endpoint, data=body, timeout=60000, max_redirects=0,
-                                 headers={"Origin": origin, "X-POS-Demo": "cashier"})
+    def enter_pin(field, role):
+        try:
+            find(field).fill(pins[role])
+        except Exception:
+            raise AssertionError("Cannot fill demo PIN field " + field) from None
+
+    def post(body, url=endpoint, manager=None):
+        headers = {"Origin": origin, "X-POS-Demo": "cashier", "X-Cashier-Pin": pins["cashier"]}
+        if manager:
+            headers["X-Manager-Pin"] = pins[manager]
+        try:
+            return page.request.post(url, data=body, timeout=60000, max_redirects=0, headers=headers)
+        except Exception:
+            raise AssertionError("Local demo POST failed") from None
+
+    def shift_status():
+        response = post({"action": "status"}, origin + "/shift")
+        assert response.status == 200
+        return response.json()
+
+    def login():
+        enter_pin("shiftCashierPin", "cashier")
+        find("shiftLogin").click()
+
+    def close_shift():
+        expect(find("shiftExpected")).to_contain_text("150.00")
+        expect(find("shiftCash")).to_contain_text("100.00")
+        expect(find("shiftCard")).to_contain_text("379.70")
+        with page.expect_response(lambda r: r.url == origin + "/shift" and
+                                  r.request.post_data_json["action"] == "X") as result:
+            find("shiftX").click()
+        assert result.value.status == 200
+        expect(find("shiftReport")).to_contain_text("X")
+        before = shift_status()
+        assert before["state"] == "open" and before["report"]["transactionCount"] == 1
+        assert any(e["kind"] == "X" for e in before["audit"])
+        for action in ["in", "out"]:
+            invalid = dict(action=action, amount=100, reason="בדיקת הרשאה", id="forbidden-" + action)
+            for role in ["cashier", "south"]:
+                assert post(invalid, origin + "/shift", role).status == 403
+        assert shift_status() == before
+        for button, amount, expected in [("shiftIn", "10", "160.00"), ("shiftOut", "5", "155.00")]:
+            find("shiftAmount").fill(amount)
+            find("shiftReason").fill("תנועת דמו")
+            enter_pin("shiftManagerPin", "manager")
+            find(button).click()
+            expect(find("shiftExpected")).to_contain_text(expected)
+        find("shiftCounted").fill("154")
+        expect(find("shiftZ")).to_be_disabled()
+        find("shiftVarianceReason").fill(variance_reason)
+        find("shiftZ").click()
+
+    def check_closed():
+        expect(find("shiftReport")).to_contain_text("Z")
+        expect(find("shiftExpected")).to_contain_text("155.00")
+        expect(find("shiftVariance")).to_contain_text("-1.00")
+        expect(find("medusaOrderId")).to_be_visible()
+        expect(scan).not_to_be_editable()
+        expect(sell).to_have_count(0)
+        saved = shift_status()
+        assert saved["state"] == "closed"
+        report = saved["report"]
+        for key, value in dict(kind="Z", opening=5000, expectedCash=15500, counted=15400, variance=-100,
+                               cashSales=10000, cardSales=37970, transactionCount=1, cashIn=1000, cashOut=500,
+                               reason=variance_reason).items():
+            assert report[key] == value, key
+        expect(find("shiftReportId")).to_contain_text(report["id"])
+        audit = saved["audit"]
+        assert [e["id"] for e in audit if e["kind"] == "Z"] == [report["id"]]
+        assert [e["id"] for e in audit if e["kind"] == "sale"] == [find("medusaOrderId").text_content()]
+        assert [(e["approvedKind"], e["approverId"]) for e in audit if e["kind"] == "approve"] == [
+            ("in", "manager-north"), ("out", "manager-north")]
+        assert shift_status() == saved
+        print("Z", report["id"])
 
     def expect_conflict(change):
         conflict = post(dict(sale, **change))
@@ -63,11 +144,19 @@ with sync_playwright() as playwright:
     page.goto(origin)
     scan = find("pilotSearch")
     sell = find("medusaSell")
+    login()
+    if args.verify_closed:
+        check_closed()
+        assert not errors
+        browser.close()
+        raise SystemExit(0)
     if args.resume:
         expect(find("medusaOrderId")).to_have_text(args.resume)
         assert interrupted_order()["orderId"] == args.resume
         assert requests == [{"action": "status"}], requests
     else:
+        find("shiftOpening").fill("50")
+        find("shiftOpen").click()
         expect(scan).to_be_editable()
         # Keep the sum internally consistent so this checks server pricing.
         forged = [dict(lines[0], unitAgorot=14989), lines[1]]
@@ -98,7 +187,7 @@ with sync_playwright() as playwright:
         saved = interrupted_order()
         assert saved["state"] == expected
         assert requests == [{"action": "status"}, sale, {"action": "status"}], requests
-        assert not errors, errors
+        assert not errors
         browser.close()
         print(saved["orderId"])
         raise SystemExit(0)
@@ -123,6 +212,7 @@ with sync_playwright() as playwright:
         expect(sell).to_have_count(0)
         expect(find("medusaOrderId")).to_be_visible()
         check_saved(committed)
+        expect(find("shiftExpected")).to_contain_text("150.00")
         expect(page.get_by_text("שולם בדמו 479.70 ₪", exact=True)).to_be_visible()
 
     page.route(endpoint, lose_sale_reply)
@@ -137,8 +227,12 @@ with sync_playwright() as playwright:
                    dict(customerId="customer-4"), changed_split]:
         expect_conflict(change)
     page.reload()
+    login()
     check_receipt()
     assert actions == ["sell", "status", "status"], actions
-    assert not errors, errors
+    if args.close_shift:
+        close_shift()
+        check_closed()
+    assert not errors
     browser.close()
     print("PilotRegister: split sale, lost response, replay, conflict and reload passed")

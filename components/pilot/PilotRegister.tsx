@@ -5,6 +5,7 @@ import { PilotOperations } from '@/components/hyp/PilotOperations';
 import { pilotCustomers, pilotProducts } from '@/utils/inventory/pilotCatalog';
 import { createPilotBook } from '@/utils/inventory/pilotBook';
 import { changeQuantity, lookup, quote, type Quantities } from './registerCart';
+import { RegisterShift } from './RegisterShift';
 import { MedusaCheckout, medusaDemo } from './MedusaCheckout';
 
 function searchCatalog(value: string) {
@@ -43,6 +44,11 @@ export function PilotRegister({ onExit }: { onExit: () => void }) {
   const [book] = useState(() => createPilotBook(pilotProducts, pilotCustomers));
   const [, refreshStock] = useReducer((version: number) => version + 1, 0);
   const [locked, setLocked] = useState(medusaDemo);
+  const [access, setAccess] = useState({pin:'', open:false});
+  const onAccess = useCallback((pin: string, open: boolean) => {
+    setAccess({pin, open});
+    if (!open) setLocked(true);
+  }, []);
   const [sold, setSold] = useState(false);
   const [quantities, setQuantities] = useState<Quantities>({});
   const [customerId, setCustomerId] = useState('guest');
@@ -214,9 +220,14 @@ export function PilotRegister({ onExit }: { onExit: () => void }) {
                 </View>
               ))}
               <Text style={s.heading}>{sold ? 'שולם בדמו' : 'לתשלום'} {money(cart.totalAgorot)}</Text>
-              {locked && !sold && <Text style={s.warning}>הסל נעול עד לסיום הטיפול בתשלום.</Text>}
+              {locked && !sold && <Text style={s.warning}>{medusaDemo && !access.open ? 'נדרשת משמרת פתוחה למכירה.' : 'הסל נעול עד לסיום הטיפול בתשלום.'}</Text>}
             </View>
-            {medusaDemo ? <MedusaCheckout
+            {medusaDemo ? <>
+              <RegisterShift onAccess={onAccess} revision={sold ? 1 : 0} />
+              {!!access.pin && <MedusaCheckout
+              key={access.open ? 'active' : 'readonly'}
+              cashierPin={access.pin}
+              shiftOpen={access.open}
               cart={{customerId:customer.id,lines:cart.lines,totalAgorot:cart.totalAgorot}}
               onLockChange={setLocked}
               onRestore={saved => {
@@ -225,7 +236,8 @@ export function PilotRegister({ onExit }: { onExit: () => void }) {
                 setMessage('');
                 setSold(saved.state === 'sold');
               }}
-            /> : <PilotOperations
+            />}
+            </> : <PilotOperations
               book={book}
               lines={cart.lines}
               customerId={customer.id}

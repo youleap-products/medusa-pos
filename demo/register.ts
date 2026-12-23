@@ -2,7 +2,7 @@
 import type {ExecArgs} from '@medusajs/framework/types';
 import type {Client} from 'pg';
 import {strict as assert} from 'node:assert';
-import {readFile} from 'node:fs/promises';
+import {readFile,writeFile,rename,unlink} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {once} from 'node:events';
@@ -68,9 +68,17 @@ async function reconcile(db:Client, orderId:string, cart:Cart, phase:Phase) {
 export default async function register({container}:ExecArgs) {
   if (process.env.POS_DEMO_REGISTER!=='yes') throw Error('REGISTER_DEMO_DISABLED');
   const {createCashierServer}=require(resolve('../demo/cashier-server.mjs'));
+  const {createShiftLedger}=require(resolve('../demo/shift-ledger.mjs'));
+  const {createShiftAuth}=require(resolve('../demo/shift-auth.mjs'));
+  const auth=createShiftAuth();
+  const fixture=process.env.POS_DEMO_SHIFT_FIXTURE || 'north';
+  assert.match(fixture,/^[A-Za-z0-9_-]{1,60}$/);
+  const ledger=createShiftLedger('.medusa/shift-'+fixture+'.sqlite');
   const {registerReport}=require(resolve('../demo/register-report.mjs'));
   const bundle=await readFile('.medusa/register.js');
-  const server=createCashierServer({register:{bundle,parse:parseRegisterCart},run:(input:Action)=>withDemoLock(async db=>{
+  async function checkout(db:Client,input:Action) {
+    const shift=ledger.view();
+    if (shift.state==='new' || (input.action==='sell' && shift.state!=='open')) throw Error('SHIFT_CONFLICT');
     const find=async ()=>(await db.query(`SELECT id,metadata->'pos_cart' AS cart FROM "order"
       WHERE metadata->>'pos_demo'=$1 AND deleted_at IS NULL`,[marker])).rows.map(({id,cart})=>{
       // Only persisted v1 orders without either tender field were all-cash.
@@ -80,6 +88,7 @@ export default async function register({container}:ExecArgs) {
     const prior=await find();
     assert.ok(prior.length<=1);
     if (!prior.length) {
+      assert.equal(shift.report.transactionCount,0);
       await checkLevels(db);
       if (input.action==='status') return {state:'ready'};
     }
@@ -103,11 +112,43 @@ export default async function register({container}:ExecArgs) {
     }
     await reconcile(db,orderId,cart,'fulfilled');
     const receipt={state:'sold',orderId,...cart};
-    console.log('REGISTER_X',JSON.stringify(registerReport(receipt)));
+    const summary=registerReport(receipt);
+    // Repair the small gap between a completed Medusa sale and journaling its split.
+    // Replaying the same order is idempotent even after Z. Never submit another capture.
+    const saved=ledger.run({action:'sale',orderId,cashAgorot:cart.cashAgorot,cardAgorot:cart.cardAgorot});
+    assert.equal(saved.report.transactionCount,1);
+    assert.equal(saved.report.cashSales,summary.expectedCashAgorot);
+    assert.equal(saved.report.cardSales,summary.cardAgorot);
+    console.log('REGISTER_X',JSON.stringify(summary));
     return receipt;
-  })});
+  }
+
+  type ShiftInput = {action:'status'|'open'|'in'|'out'|'X'|'Z'};
+  const shift=(input:ShiftInput)=>withDemoLock(async db=>{
+    const current=ledger.view();
+    if (input.action==='status') return current;
+    if (input.action==='X' || input.action==='Z') {
+      // Both paths hold the same PostgreSQL advisory lock. Never close over an
+      // unfinished draft or a payment awaiting delivery or reconciliation.
+      const snapshot=await checkout(db,{action:'status'});
+      if (snapshot.state!=='sold' && snapshot.state!=='ready') throw Error('SHIFT_CONFLICT');
+    }
+    try { return ledger.run(input); }
+    catch { throw Error('SHIFT_CONFLICT'); }
+  });
+  const server=createCashierServer({
+    register:{bundle,parse:parseRegisterCart,auth,shift},
+    run:(input:Action)=>withDemoLock(db=>checkout(db,input)),
+  });
   server.listen(8790,'127.0.0.1');
   await once(server,'listening');
+  const port=server.address().port;
+  const file='.medusa/shift-'+port+'.json';
+  const temp=file+'.'+process.pid+'.tmp';
+  await writeFile(temp,JSON.stringify(auth.pins),{flag:'wx',mode:0o600});
+  await rename(temp,file);
   console.log('REGISTER_READY');
   await once(server,'close');
+  ledger.close();
+  await unlink(file).catch(()=>{});
 }
