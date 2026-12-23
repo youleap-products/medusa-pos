@@ -1,0 +1,33 @@
+name: POS development checks
+
+on:
+  pull_request:
+    branches: [development]
+  push:
+    branches: [development]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CI: 'true'
+      EXPO_PUBLIC_PAYMENT_PROVIDER: mock
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install locked dependencies
+        id: install
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Run Jest
+        run: npm test -- --runInBand
+      - name: Check TypeScript
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: ./node_modules/.bin/tsc --noEmit
