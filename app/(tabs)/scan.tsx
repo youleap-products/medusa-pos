@@ -5,7 +5,10 @@ import { Zap } from '@/components/icons/zap';
 import { ZapOff } from '@/components/icons/zap-off';
 import { Button } from '@/components/ui/Button';
 import { Text } from '@/components/ui/Text';
-import { useMedusaSdk } from '@/contexts/auth';
+import { DemoHid } from '@/components/lab/DemoHid';
+import { allowDemoDelivery } from '@/utils/fulfillment/demo-delivery';
+import { simulatedTerminal } from '@/utils/payment/terminal-setup';
+import { useAuthenticated, useMedusaSdk } from '@/contexts/auth';
 import { useSettings } from '@/contexts/settings';
 import { addVerifiedScan } from '@/utils/catalog/scan-cart';
 import { getCameraControl, selectScanVariant, takeScanConfirmation } from '@/utils/catalog/scanner-control';
@@ -32,6 +35,9 @@ export default function ScanScreen() {
   const { data: settings } = useSettings();
   const salesChannelId = settings?.sales_channel?.id;
   const sdk = useMedusaSdk();
+  const { medusaUrl } = useAuthenticated();
+  const showHid = __DEV__ && process.env.EXPO_PUBLIC_POS_HID_LAB === '1' &&
+    allowDemoDelivery(simulatedTerminal, process.env.EXPO_PUBLIC_POS_PICKUP_LAB, medusaUrl);
   const [checkingCart, setCheckingCart] = useState(false);
   const [inspectCart, setInspectCart] = useState(false);
   const lookup = useVariantLookup();
@@ -225,6 +231,21 @@ export default function ScanScreen() {
             Search
           </Button>
         </View>
+        {showHid && focused && !inspectCart && !busy && (
+          <DemoHid
+            disabled={!salesChannelId}
+            onArm={() => {
+              armCamera(false);
+              setInput('');
+              setResult(null);
+              setFeedback(null);
+            }}
+            onLookup={(value) => {
+              setInput(value);
+              void findVariants(value, 'text');
+            }}
+          />
+        )}
         {feedback && <Text accessibilityLiveRegion="polite">{feedback}</Text>}
         {inspectCart && (
           <Button
