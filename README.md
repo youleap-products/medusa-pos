@@ -1,6 +1,6 @@
 # You POS · HYP
 
-Private integration workspace for the HYP register track. The active branch is `hyp/integration`. The imported `development` branch is the comparison baseline. The Windows and Web work stays in the original repository.
+Private integration workspace for the HYP register track. The active branch is `hyp/integration`. The imported `development` branch is the comparison baseline. The original Windows and Web work stays in its own repository. This branch also has a separate [HYP Electron demo shell](desktop/README.md) that reuses the existing local register without importing or modifying the other desktop track.
 
 [Run the Hebrew register simulator and the shift walkthrough](HYP-PILOT.md)
 
