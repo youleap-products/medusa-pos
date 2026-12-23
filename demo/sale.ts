@@ -8,12 +8,15 @@ import {
   createReservationsWorkflow, createOrderFulfillmentWorkflow, markOrderFulfillmentAsDeliveredWorkflow,
 } from '@medusajs/medusa/core-flows';
 
-const marker = 'you-pos-cycle-v1-north';
+export const manualMarker = 'you-pos-cycle-v1-north';
+export const cashierMarker = 'you-pos-cashier-v1-north';
 const name = 'You POS HYP Demo north';
 const email = 'pos-demo-0002@example.invalid';
 const sku = 'DEMO-0001';
 
-export async function ensureSale(container: MedusaContainer, existingId: string | null) {
+export async function ensureSale(container: MedusaContainer, existingId: string | null,
+  split?: {cashAgorot:number,cardAgorot:number}, readOnly = false) {
+  const marker = split ? cashierMarker : manualMarker;
   if (process.env.POS_DEMO_SEED !== 'yes' || process.env.POS_DEMO_CYCLE !== 'yes' ||
       process.env.NODE_ENV === 'production') throw Error('DEMO_CYCLE_DISABLED');
   const query = container.resolve(ContainerRegistrationKeys.QUERY);
@@ -36,11 +39,12 @@ export async function ensureSale(container: MedusaContainer, existingId: string 
   const customerId = await one('customer', {email});
 
   let orderId = existingId;
+  if (!orderId && readOnly) throw Error('MISSING_DEMO_ORDER');
   if (!orderId) {
     const input = {
       status:OrderStatus.DRAFT, is_draft_order:true, currency_code:'ils', no_notification:true,
       region_id:regionId, sales_channel_id:salesChannelId, customer_id:customerId, email,
-      metadata:{pos_demo:marker},
+      metadata:{pos_demo:marker,...(split ? {pos_split:split} : {})},
       items:[{variant_id:variantId, title:'POS demo ring', quantity:1, unit_price:1000,
         requires_shipping:false, is_discountable:false, is_tax_inclusive:true}],
     };
@@ -66,6 +70,8 @@ export async function ensureSale(container: MedusaContainer, existingId: string 
   }
   let order = await read();
   const lineItemId = order.items[0].id;
+  if (readOnly && (order.is_draft_order || !order.fulfillments?.length))
+    throw Error('INCOMPLETE_DEMO_ORDER');
   if (order.is_draft_order) {
     if (Number(order.total)!==1000 || order.payment_collections?.length || order.fulfillments?.length)
       throw Error('INVALID_CHECKOUT_DRAFT');
@@ -116,6 +122,7 @@ export async function ensureSale(container: MedusaContainer, existingId: string 
   if (deliveries.length!==1 || f.canceled_at || f.location_id!==locationId || f.items?.length!==1 ||
       f.items[0].line_item_id!==lineItemId || f.items[0].inventory_item_id!==inventoryItemId ||
       Number(f.items[0].quantity)!==1) throw Error('INVALID_DEMO_FULFILLMENT');
+  if (!f.delivered_at && readOnly) throw Error('INCOMPLETE_DEMO_DELIVERY');
   if (!f.delivered_at) {
     await markOrderFulfillmentAsDeliveredWorkflow(container).run({input:{
       orderId, fulfillmentId:f.id, no_notification:true,

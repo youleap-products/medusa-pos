@@ -12,9 +12,10 @@ type DemoSale = {
   lineItemId: string; fulfillmentId: string; salesChannelId: string; inventoryItemId: string;
 };
 
-const fixture = 'you-pos-cycle-v1-north';
+import { manualMarker, cashierMarker } from './sale';
 
-export async function ensureReturn(container: MedusaContainer, sale: DemoSale) {
+export async function ensureReturn(container: MedusaContainer, sale: DemoSale, simulatedApproval = false) {
+  const fixture = simulatedApproval ? cashierMarker : manualMarker;
   if (process.env.POS_DEMO_SEED !== 'yes' || process.env.POS_DEMO_CYCLE !== 'yes')
     throw Error('DEMO_CYCLE_DISABLED');
   const { orderId, locationId, lineItemId, paymentId } = sale;
@@ -63,7 +64,7 @@ export async function ensureReturn(container: MedusaContainer, sale: DemoSale) {
   if (payment.refunds?.length && current?.status !== 'received') throw Error('EARLY_DEMO_REFUND');
   if (!current) {
     await beginReturnOrderWorkflow(container).run({ input: {
-      order_id: orderId, location_id: locationId, metadata: { pos_demo: fixture },
+      order_id: orderId, location_id: locationId, metadata: { pos_demo: fixture, ...(simulatedApproval ? {approval: 'demo-only', reason: 'החזרת פריט תקין'} : {}) },
     } });
     current = await loadReturn();
   }

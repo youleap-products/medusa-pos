@@ -21,6 +21,30 @@ sudo -u posdemo bash -ec 'cd /opt/pos/store && /opt/pos-node/bin/node --no-warni
 * Medusa 2.25.2 מאזינה מקומית בפורט 9000 והעמדות בפורטים 8787 עד 8789 לפי הסדר צפון, מרכז ודרום. מכשיר פיזי לא יכול לגשת אליהם ישירות. הממשק הניהולי כבוי. חיבור מכשירים מחייב מסלול פרטי עם הזדהות והצפנה. אין לפתוח את הפורטים החוצה.
 * המפתח הניהולי מקנה הרשאות נרחבות בחנות הדמו ונשאר בקובץ מקומי פרטי. מתאם הקופות מוגבל לקריאת טיוטות ומיקומי מלאי. אין להעתיק מפתחות, קובצי סביבה, הסודות או היומנים למכשיר או לריפו. [פרטי ספקים בסביבת הבדיקות](../AWS-STAGING.md) נשמרים בנפרד. אין להשתמש בחשבונות או בנתוני לקוחות.
 
+## מסך קופאי מקומי
+
+זהו תרגול של הזמנה נפרדת אחת בסניף צפון בתהליך מקומי. הממשק זמין רק בכתובת `http://127.0.0.1:8790` במחשב שמריץ אותו. אין לנתב אליו תעבורה מהאינטרנט. אין להזין פרטים אמיתיים. הממשק אינו מופעל אוטומטית בהתקנה.
+
+מריצים עם Node 22.24 או 24 מתוך תיקיית store המקומית לאחר טעינת חנות הדמו והפעלת Medusa ו־lanes. קוד הקופה, שרת השער וקובצי demo צריכים להימצא בתיקיות אחיות ל־store לפי רשימת החבילה למטה. בתוך store נדרשות התלויות והגדרות הבדיקה המקומיות של החנות.
+
+```bash
+cp ../demo/{cycle,sale,return,reconcile,cashier,tenders}.ts src/scripts/
+POS_DEMO_CASHIER=yes POS_DEMO_SEED=yes POS_DEMO_CYCLE=yes MEDUSA_DISABLE_TELEMETRY=true node --experimental-strip-types node_modules/.bin/medusa exec ./src/scripts/cashier.ts
+```
+
+1. מזינים את הברקוד 729000100001, מוסיפים את הטבעת ובוחרים את לקוח הבדיקה 0002. משלימים תשלום מדומה של 400 ₪ במזומן ו־600 ₪ באשראי. הפיצול נשמר במטא־נתונים של ההזמנה. ב־Medusa נרשמת גבייה ידנית אחת.
+2. בודקים את דוח X. בוחרים החזרה של הפריט התקין ומאשרים באישור מנהל מדומה. בודקים את החזרת המלאי ואת דוח Z. הדוחות נגזרים מהעסקה לצורך התרגול. אין מנגנון הזדהות מנהל או הפקת מסמך חשבונאי במסך זה.
+3. אחרי ניתוק מרעננים את המצב בלבד. אם נפסק אימות הטיוטה לפני תשלום ומוצעת אפשרות להמשך, בודקים את הפיצול המקורי וממשיכים במפורש. בכל מצב לא מזוהה בודקים את רישומי השרת. אין למחוק הזמנה או לשנות מזהה כדי לאפשר ניסיון נוסף.
+
+בדיקות משורש הפרויקט
+
+```sh
+node --experimental-strip-types --test demo/*.test.mjs server/*.test.mjs
+python demo/check-cashier.py
+```
+
+בדיקת הדפדפן דורשת Python Playwright עם Chromium מותקן, שרת מסך פעיל ומסד בדיקות מקומי חד־פעמי שבו התרגול הזה טרם בוצע. היא מבצעת מכירה מדומה והחזרה. אין להריץ את כלי מחזור המכירה השני בזמן שמכירת המסך עדיין פתוחה. אין להשתמש במסד לקוח.
+
 ## מכירה והחזרה דרך Medusa
 
 מריצים רק בחנות הבדיקות הייעודית לאחר הפעלת השירותים. ההתקנה עצמה אינה מפעילה מכירה. נדרשים 12 פריטים של DEMO-0001 בכל סניף לפני הרצה ראשונה. לקוח הבדיקה הוא מספר 0002. אין לשנות את נתוני התרחיש או להריץ טעינת נתונים במקביל.
@@ -43,6 +67,6 @@ sudo -u posdemo bash -ec 'cd /opt/pos/store && export PATH=/opt/pos-node/bin:/us
 מכינים חבילה מרשימה מפורשת בשורש הריפו, מאמתים SHA-256 ומעבירים בתהליך פריסה פרטי דרך Systems Manager. מחלצים אל `/opt/pos` תוך שמירת מבנה התיקיות. מריצים `bash /opt/pos/demo/install.sh` כמנהל בזמן שהעמדות אינן בשימוש. הסקריפט מעדכן סכימה, טוען דמו, מתקין שירותים ומריץ אימות. מריצים את בדיקת התחרות בנפרד. בדיקת TypeScript של Medusa מתבצעת בנפרד בתיקיית store עם `node_modules/.bin/tsc --noEmit`.
 
 ```bash
-tar czf /tmp/pos-demo.tgz demo/{medusa-config.ts,tsconfig.json,seed.ts,catalog.ts,drafts.ts,cycle.ts,sale.ts,return.ts,reconcile.ts,checkout.mjs,verify.mjs,store-reader.mjs,lanes.mjs,race.mjs,install.sh} server/{medusa,gateway}.mjs scripts/hyp/persistentLedger.mjs utils/payment/{pilotLedger,stagingClient}.ts
+tar czf /tmp/pos-demo.tgz demo/{medusa-config.ts,tsconfig.json,seed.ts,catalog.ts,drafts.ts,cycle.ts,sale.ts,return.ts,reconcile.ts,cashier.ts,cashier.html,cashier.js,cashier-server.mjs,shift.mjs,tenders.ts,checkout.mjs,verify.mjs,store-reader.mjs,lanes.mjs,race.mjs,install.sh} server/{medusa,gateway}.mjs scripts/hyp/persistentLedger.mjs utils/payment/{pilotLedger,stagingClient}.ts utils/shifts/pilotShift.ts
 sha256sum /tmp/pos-demo.tgz
 ```

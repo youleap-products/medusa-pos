@@ -5,7 +5,7 @@ export PATH="/opt/pos-node/bin:/usr/bin:/bin"
 cd /opt/pos/store
 test -f ../dependencies-ready && test -s .env || exit 1
 install -o posdemo -g posdemo -m 600 ../demo/{medusa-config.ts,tsconfig.json} .
-install -o posdemo -g posdemo -m 600 ../demo/{seed,catalog,drafts,cycle,sale,return,reconcile}.ts src/scripts/
+install -o posdemo -g posdemo -m 600 ../demo/{seed,catalog,drafts,cycle,sale,return,reconcile,cashier,tenders}.ts src/scripts/
 asdemo() { /usr/sbin/runuser -u posdemo -- env PATH="$PATH" MEDUSA_DISABLE_TELEMETRY=true POS_DEMO_SEED=yes "$@"; }
 asdemo npm run migrate >../migrate.log 2>&1
 asdemo npm run seed >../seed.log 2>&1
