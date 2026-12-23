@@ -1,3 +1,4 @@
+import { sealDemoSale } from '@/utils/payment/demo-claim';
 import {
   OrderReconciliationRequired,
   cancelDraftCheckout,
@@ -563,6 +564,7 @@ export const useUpdateDraftOrderCustomer = (
  * receives the existing tender payload after currency has been verified.
  */
 export interface CompleteDraftOrderTender {
+  demoRef?: string;
   method: 'cash' | 'card';
   currencyCode: string;
   /** Amount in the order's smallest currency unit (agorot/cents). */
@@ -641,7 +643,7 @@ export const useCompleteDraftOrder = (
             ) || draft.customer?.addresses[0];
 
           console.log('[completeOrder] step: update');
-          await sdk.admin.draftOrder.update(draftOrderId, {
+          const addresses = {
             billing_address: billingAddress
               ? {
                   first_name: billingAddress.first_name ?? undefined,
@@ -668,14 +670,22 @@ export const useCompleteDraftOrder = (
                   phone: stockLocation.address?.phone ?? undefined,
                 }
               : undefined,
-          });
+          };
+          await sdk.admin.draftOrder.update(
+            draftOrderId,
+            addresses,
+            undefined,
+            demoSession ? { 'X-Pos-Demo-Session': demoSession } : undefined,
+          );
 
-          // Cancel any open edit session left from a previous failed attempt
-          try {
-            await sdk.admin.draftOrder.cancelEdit(draftOrderId);
-            console.log('[completeOrder] cancelEdit done (had open session)');
-          } catch {
-            // No open edit session — expected
+          // The synthetic server rejects an open edit. Never cancel another lane's edit in that lab.
+          if (!demoSession) {
+            try {
+              await sdk.admin.draftOrder.cancelEdit(draftOrderId);
+              console.log('[completeOrder] cancelEdit done (had open session)');
+            } catch {
+              // Existing non-lab behavior. A subsequent read verifies the cart.
+            }
           }
 
           // Updating addresses and cancelling an edit can change the amount due.
@@ -688,9 +698,22 @@ export const useCompleteDraftOrder = (
           }
           validateTenderCurrency(tenders, confirmedDraft.currency_code);
           validateTenderTotal(tenders, confirmedDraft.total);
+          if (
+            demoSession &&
+            !(await sealDemoSale(
+              (body) => sdk.client.fetch('/admin/orders/' + draftOrderId + '/pos-demo-claim', { method: 'POST', body }),
+              { draft: draftOrderId, session: demoSession, location: stockLocation?.id },
+              tenders,
+            ))
+          )
+            throw new OrderReconciliationRequired();
         },
         async () => {
-          const { order } = await sdk.admin.draftOrder.convertToOrder(draftOrderId, { fields: '+total,+currency_code' });
+          const { order } = await sdk.admin.draftOrder.convertToOrder(
+            draftOrderId,
+            { fields: '+total,+currency_code' },
+            demoSession ? { 'X-Pos-Demo-Session': demoSession } : undefined,
+          );
           return order && { id: order.id, total: order.total, currencyCode: order.currency_code };
         },
         async ({ id: orderId, total, currencyCode }, acknowledgeTenderPosting) => {
@@ -698,12 +721,17 @@ export const useCompleteDraftOrder = (
           validateTenderCurrency(tenders, currencyCode);
           validateTenderTotal(tenders, total);
           // Never substitute a generic paid flag for the provider ledger.
-          await recordPayments(() =>
-            sdk.client.fetch(`/admin/orders/${orderId}/pos-payments`, {
+          await recordPayments(async () => {
+            const ack = await sdk.client.fetch<{ confirmed?: boolean; order_id?: string }>(
+              `/admin/orders/${orderId}/pos-payments`,
+              {
               method: 'POST',
               body: { ...(demoSession ? { session: demoSession } : {}), tenders: tenders.map(({ currencyCode: _currency, ...tender }) => tender) },
-            }),
-          );
+              },
+            );
+            if (demoSession && (ack?.confirmed !== true || ack.order_id !== orderId))
+              throw new OrderReconciliationRequired();
+          });
           await acknowledgeTenderPosting();
 
           // Stash the cashier's chosen shipping option in order metadata so

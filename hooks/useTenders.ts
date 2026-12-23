@@ -11,6 +11,8 @@ export type TenderMethod = 'cash' | 'card';
 export interface Tender {
   /** Local-only id, stable for the list lifetime — used for React keys + removal. */
   id: string;
+  /** Synthetic server attempt, present only in the local checkout lab. */
+  demoRef?: string;
   method: TenderMethod;
   amount: number;
   /** Currency shown for this tender when it was taken. */

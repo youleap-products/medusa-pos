@@ -526,16 +526,30 @@ function LiveCheckout() {
     Alert.alert('Payment status unknown', 'Check the terminal and reconcile before any further payment. Do not retry.');
   };
 
-  const claim = React.useCallback(async (operation: 'take' | 'remove', method: TenderMethod, amount: number) => {
+  const claim = React.useCallback(
+    async (operation: 'take' | 'remove', tender: Pick<Tender, 'method' | 'amount' | 'demoRef' | 'caspit_uid'>) => {
     if (!demoSession) return;
-    const granted = await requestDemoClaim(
+      const reserved = await requestDemoClaim(
       body => sdk.client.fetch('/admin/orders/' + draftOrderId + '/pos-demo-claim', { method: 'POST', body }),
-      draftOrderId, demoSession, settings.data?.stock_location?.id, tenders, operation, { method, amount },
+        { draft: draftOrderId, session: demoSession, location: settings.data?.stock_location?.id },
+        uuid.v4(),
+        tenders,
+        operation,
+        tender,
     );
-    if (!granted) {
+      if (!reserved) {
       setClaimBlocked(true);
       throw new OrderReconciliationRequired();
     }
+      return {
+        ref: reserved.ref,
+        confirm: async (result: Parameters<typeof reserved.report>[0]) => {
+          if (!(await reserved.report(result))) {
+            setClaimBlocked(true);
+            throw new OrderReconciliationRequired();
+          }
+        },
+      };
   }, [demoSession, draftOrderId, sdk, settings.data?.stock_location?.id, tenders]);
 
   const handleAddTender = React.useCallback(async () => {
@@ -572,13 +586,14 @@ function LiveCheckout() {
           return;
         }
 
-        if (demoSession) {
-          await claim('take', selectedMethod, amount);
+          const reservation = demoSession ? await claim('take', { method: selectedMethod, amount }) : undefined;
           if (checkoutFocus.current !== focus) throw new OrderReconciliationRequired();
-        }
+          const demoRef = reservation ? { demoRef: reservation.ref } : {};
         if (!tenders.length) setFirstTenderCart(cart);
         if (selectedMethod === 'cash') {
-          commit(() => addTender({ method: 'cash', amount, currencyCode: draftCurrencyCode }));
+            if (reservation) await reservation.confirm({ success: true });
+            if (checkoutFocus.current !== focus) throw new OrderReconciliationRequired();
+            commit(() => addTender({ method: 'cash', amount, currencyCode: draftCurrencyCode, ...demoRef }));
           return;
         }
 
@@ -587,21 +602,28 @@ function LiveCheckout() {
         setAddError({});
         const result = await chargeDraftCard(
           recoveryMarker,
-          () => checkoutFocus.current === focus
-            ? cardJournal.tender(
+            async () => {
+              if (checkoutFocus.current !== focus) {
+                if (reservation) throw new OrderReconciliationRequired();
+                return null;
+              }
+              const answer = await cardJournal.tender(
                 draftOrderId,
-                tenders.flatMap((t) => t.caspit_uid ? [t.caspit_uid] : []),
+                tenders.flatMap((t) => (t.caspit_uid ? [t.caspit_uid] : [])),
                 amount,
                 'card',
                 () => checkoutFocus.current === focus,
-              )
-            : Promise.resolve(null),
+              );
+              if (reservation) await reservation.confirm(answer);
+              return answer;
+            },
           (approved) => {
             if (checkoutFocus.current !== focus) throw new OrderReconciliationRequired();
             commit(() => addTender({
               method: 'card',
               amount,
               currencyCode: draftCurrencyCode,
+                  ...demoRef,
               caspit_uid: approved.uid,
               pan: approved.pan,
               cardName: approved.cardName,
@@ -643,11 +665,11 @@ function LiveCheckout() {
         const recoveryMarker = orderCompletionStorage(draftOrderId);
         await applyTenderChange(draftOrderId, cardJournal.guardMarker(draftOrderId, recoveryMarker, tenders), tenders, async (commit) => {
           if (checkoutFocus.current !== focus) return;
-          if (demoSession) {
-            await claim('remove', tender.method, tender.amount);
+            const reservation = demoSession ? await claim('remove', tender) : undefined;
             if (checkoutFocus.current !== focus) throw new OrderReconciliationRequired();
-          }
           if (tender.method === 'cash') {
+              if (reservation) await reservation.confirm({ success: true });
+              if (checkoutFocus.current !== focus) throw new OrderReconciliationRequired();
             commit(() => removeTender(tender.id));
             return;
           }
@@ -656,15 +678,17 @@ function LiveCheckout() {
             recoveryMarker,
             async () => {
               if (checkoutFocus.current !== focus) throw new OrderReconciliationRequired();
-              await confirmRemoval(tender.caspit_uid, (originalUid) =>
-                paymentService.void({
+                await confirmRemoval(tender.caspit_uid, async (originalUid) => {
+                  const answer = await paymentService.void({
                   originalUid,
                   xfield: shortenXfield(`${draftOrderId}-v-${tender.id}`),
                   amount: tender.amount,
                   creditTerms: '1',
                   tranType: '1',
-                }),
-              );
+                  });
+                  if (reservation) await reservation.confirm(answer);
+                  return answer;
+                });
               if (tender.caspit_uid) await cardJournal.clearedVoid(draftOrderId, tender.caspit_uid);
             },
             () => {
@@ -988,8 +1012,10 @@ function LiveCheckout() {
                       <View className="flex-row items-center gap-3">
                         <Text className="text-sm font-medium">{fmt(tender.amount)}</Text>
                         <TouchableOpacity
+                          accessibilityRole="button"
+                          accessibilityLabel={`Remove ${tender.method} payment ${fmt(tender.amount)}`}
                           onPress={() => handleRemoveTender(tender)}
-                          disabled={completeOrder.isPending}
+                          disabled={completeOrder.isPending || claimBlocked}
                           hitSlop={8}
                         >
                           <Trash2 size={18} />

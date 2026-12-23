@@ -13,8 +13,12 @@ let mockDelay = 800;
  * MockControls.setFail(false);  // back to success
  */
 export const MockControls = {
-  setFail: (v: boolean) => { mockShouldFail = v; },
-  setDelay: (ms: number) => { mockDelay = ms; },
+  setFail: (v: boolean) => {
+    mockShouldFail = v;
+  },
+  setDelay: (ms: number) => {
+    mockDelay = ms;
+  },
 };
 
 export class MockProvider implements PaymentProvider {
@@ -24,7 +28,7 @@ export class MockProvider implements PaymentProvider {
    * so UI loading states are exercised during development.
    */
   private simulate(): Promise<void> {
-    return new Promise(resolve => setTimeout(resolve, mockDelay));
+    return new Promise((resolve) => setTimeout(resolve, mockDelay));
   }
 
   /**
@@ -37,7 +41,8 @@ export class MockProvider implements PaymentProvider {
    */
   async charge(params: ChargeParams): Promise<PaymentResult> {
     await this.simulate();
-    if (mockShouldFail) return { success: false, errorCode: 'MOCK_DECLINE', errorMessage: 'Mock decline' };
+    if (mockShouldFail)
+      return { success: false, errorCode: 'MOCK_DECLINE', errorCategory: 'card', errorMessage: 'Mock decline' };
     return {
       success: true,
       uid: `mock-uid-${Date.now()}`,
@@ -57,7 +62,8 @@ export class MockProvider implements PaymentProvider {
    */
   async refund(params: RefundParams): Promise<PaymentResult> {
     await this.simulate();
-    if (mockShouldFail) return { success: false, errorCode: 'MOCK_DECLINE', errorMessage: 'Mock decline' };
+    if (mockShouldFail)
+      return { success: false, errorCode: 'MOCK_DECLINE', errorCategory: 'card', errorMessage: 'Mock decline' };
     return { success: true, uid: `mock-refund-${Date.now()}`, rawResponse: { mock: true, params } };
   }
 
@@ -71,7 +77,8 @@ export class MockProvider implements PaymentProvider {
    */
   async void(params: VoidParams): Promise<PaymentResult> {
     await this.simulate();
-    if (mockShouldFail) return { success: false, errorCode: 'MOCK_DECLINE', errorMessage: 'Mock decline' };
+    if (mockShouldFail)
+      return { success: false, errorCode: 'MOCK_DECLINE', errorCategory: 'card', errorMessage: 'Mock decline' };
     return { success: true, uid: params.originalUid, rawResponse: { mock: true, params } };
   }
 
