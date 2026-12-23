@@ -238,3 +238,15 @@ it('requires the refund response to match the target and full amount', async () 
   actions.record.mockResolvedValue({ ...order.payment_collections[0].payments![0], refunded_amount: 10 });
   await expect(voidOriginalCharge(originalCharge(order)!, actions)).rejects.toThrow('Verify the payment record');
 });
+
+it('does not post or allow a replay after a malformed terminal response', async () => {
+  const order = orderFixture('12345678901234567890789');
+  const actions = effects(order);
+  actions.voidCharge.mockResolvedValue({ success: 'false' });
+  const confirmed = originalCharge(order)!;
+  await expect(voidOriginalCharge(confirmed, actions)).rejects.toThrow('unconfirmed');
+  expect(actions.record).not.toHaveBeenCalled();
+  expect(needsVoidReview(confirmed.uid)).toBe(true);
+  await expect(voidOriginalCharge(confirmed, actions)).rejects.toThrow('already requested');
+  expect(actions.voidCharge).toHaveBeenCalledTimes(1);
+});

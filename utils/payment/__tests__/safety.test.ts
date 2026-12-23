@@ -106,3 +106,7 @@ test('timeouts, malformed approvals and communications failures require review',
   expect(needsReview({ success: false, errorCategory: 'limit' })).toBe(false);
   expect(needsReview({ success: true, uid: '1' })).toBe(false);
 });
+
+test.each(['false', 'true', 1, {}])('does not remove a card on nonboolean approval %p', async success => {
+  await expect(confirmRemoval('u', jest.fn().mockResolvedValue({ success }))).rejects.toThrow();
+});

@@ -113,7 +113,7 @@ export async function voidOriginalCharge(confirmed: OriginalCharge, actions: Voi
       creditTerms: '1',
       tranType: '1',
     });
-    if (!result.success) throw new Error();
+    if (result?.success !== true) throw new Error();
     approved = true;
     const payment = await actions.record(current.paymentId, current.amount);
     if (

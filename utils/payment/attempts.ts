@@ -44,7 +44,7 @@ export function attemptGuard(
     if (entry.uid || entry.observedUid) return;
     const status = await provider.getStatus(entry.id);
     // Evidence only. No automatic settlement without verified amount and source correlation.
-    if (status.success && status.uid) {
+    if (status?.success === true && typeof status.uid === 'string' && status.uid.trim()) {
       entry.observedUid = status.uid;
       await save(key, entries);
     }
@@ -102,7 +102,11 @@ export function attemptGuard(
         } catch {
           result = { success: false };
         }
-        if (needsReview(result)) {
+        // A repeated terminal reference cannot establish a second payment.
+        // Keep the pending entry so reopening the cart cannot bypass review.
+        const reference = typeof result?.uid === 'string' ? result.uid.trim() : '';
+        const repeated = result?.success === true && entries.some(e => e.uid?.trim() === reference);
+        if (repeated || needsReview(result)) {
           // A timeout, missing UID or ambiguous response is never a decline.
           await probe(key, [...entries, pending], pending);
           return { success: false, errorCode: 'REVIEW' };
