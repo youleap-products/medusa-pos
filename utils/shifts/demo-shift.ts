@@ -173,3 +173,77 @@ export async function synchronize(
   const snapshot = parseShift(await read(), context);
   return { snapshot, confirmed: write ? confirmed(write.intent, snapshot) : undefined };
 }
+
+// Historical requests are read-only and anchored to the displayed register.
+// Never interpret the current shift as a response to a missing historical one.
+type Totals = z.infer<typeof totals>;
+const comparison = snapshot.omit({ shift: true }).extend({
+  shift: shiftData.omit({ variance: true }),
+  previous: id.nullable(),
+  matched: z.boolean(),
+  recomputed: totals,
+});
+const noPrevious = snapshot.extend({ before: id, shift: z.null() });
+export type HistoryCursor =
+  | { kind: 'before'; key: string; until: string }
+  | { kind: 'report'; key: string; until?: string; original?: NonNullable<Snapshot['shift']> };
+export type HistoryRecord = z.infer<typeof comparison>;
+export function historyStart(shift: NonNullable<Snapshot['shift']>): HistoryCursor {
+  if (shift.closed) return { kind: 'report', key: id.parse(shift.report), original: shift };
+  return { kind: 'before', key: id.parse(shift.id), until: shift.openedAt };
+}
+export function historyUrl(cursor: HistoryCursor) {
+  return demoShiftRoute + '?' + cursor.kind + '=' + id.parse(cursor.key);
+}
+export function sameTotals(a: Totals, b: Totals) {
+  return (Object.keys(totals.shape) as (keyof Totals)[]).every((k) => a[k] === b[k]);
+}
+export function parseHistory(
+  input: unknown,
+  context: Context,
+  cursor: HistoryCursor,
+  seen: readonly string[],
+): HistoryRecord | null {
+  const before = cursor.kind === 'before';
+  if (before) {
+    const empty = noPrevious.safeParse(input);
+    if (empty.success) {
+      const { before: anchor, ...current } = empty.data;
+      parseShift(current, context);
+      if (anchor !== cursor.key) throw Error('Wrong active shift');
+      return null;
+    }
+  }
+  const result = before ? comparison.extend({ before: id }).parse(input) : comparison.parse(input);
+  if (before && (!('before' in result) || result.before !== cursor.key)) throw Error('Wrong shift link');
+  const { clerk, location, station, currency, shift: s, previous, matched, recomputed } = result;
+  parseShift({ clerk, location, station, currency, shift: { ...s, variance: null } }, context);
+  if (
+    !s.closed ||
+    !s.report ||
+    !s.closedAt ||
+    seen.includes(s.report) ||
+    s.report === previous ||
+    (previous !== null && seen.includes(previous)) ||
+    (before ? s.id === cursor.key : s.report !== cursor.key) ||
+    (cursor.until !== undefined && Date.parse(s.closedAt) > Date.parse(cursor.until))
+  )
+    throw Error('Invalid history link');
+  if (!before && cursor.original) {
+    const current = cursor.original;
+    if (
+      current.id !== s.id ||
+      current.report !== s.report ||
+      current.closedAt !== s.closedAt ||
+      current.openedAt !== s.openedAt ||
+      current.opening !== s.opening ||
+      current.counted !== s.counted ||
+      !sameTotals(current.totals, s.totals)
+    )
+      throw Error('Closed register data changed');
+  }
+  // A mismatch is useful evidence. Never turn it into a successful check or
+  // substitute the recalculation for the report saved when the register closed.
+  if (matched && (!sameTotals(s.totals, recomputed) || recomputed.unresolved !== 0)) throw Error('Unverified match');
+  return { clerk, location, station, currency, shift: s, previous, matched, recomputed };
+}

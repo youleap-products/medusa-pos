@@ -16,6 +16,7 @@ import { uuid } from 'expo-modules-core';
 import { router, useFocusEffect } from 'expo-router';
 import React from 'react';
 import { TextInput, View } from 'react-native';
+import { DemoHistory } from './lab/DemoHistory';
 import { Button } from './ui/Button';
 import { Text } from './ui/Text';
 
@@ -77,6 +78,7 @@ export function DemoShiftPanel({ clerk, location }: Props) {
   const working = React.useRef(false);
   const pending = React.useRef<ShiftIntent | null>(null);
   const [data, setData] = React.useState<Snapshot>();
+  const [history, setHistory] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [message, setMessage] = React.useState('');
   const [value, setValue] = React.useState('');
@@ -89,6 +91,7 @@ export function DemoShiftPanel({ clerk, location }: Props) {
       const revision = ++serial.current;
       if (intent) pending.current = intent;
       setBusy(true);
+      setHistory(false);
       setData(undefined);
       setReview(null);
       setMessage('');
@@ -133,6 +136,7 @@ export function DemoShiftPanel({ clerk, location }: Props) {
       void refresh();
       return () => {
         serial.current++;
+        setHistory(false);
         working.current = false;
         setReview(null);
         setData(undefined);
@@ -140,6 +144,14 @@ export function DemoShiftPanel({ clerk, location }: Props) {
     }, [refresh]),
   );
   const shift = data?.shift;
+  const anchor = React.useMemo(
+    () => (data && shift && data.clerk === clerk && data.location === location ? { ...data, shift } : null),
+    [data, shift, clerk, location],
+  );
+  if (history && anchor)
+    return (
+      <DemoHistory key={JSON.stringify([clerk, location, shift?.id])} anchor={anchor} onExit={() => void refresh()} />
+    );
   const amount = parseCount(value);
   const opening = !shift || shift.closed;
   const discrepancy = !!shift && !shift.closed && amount !== null && amount !== shift.totals.expected;
@@ -211,6 +223,11 @@ export function DemoShiftPanel({ clerk, location }: Props) {
             </Button>
           </>
         ))}
+      {anchor && !busy && !review && !value && (
+        <Button variant="outline" onPress={() => setHistory(true)}>
+          Check closed reports
+        </Button>
+      )}
       <Button variant="outline" disabled={busy} onPress={() => void refresh()}>
         Refresh shift
       </Button>
