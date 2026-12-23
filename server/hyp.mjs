@@ -1,11 +1,12 @@
 // Server-only CreditGuard XML inquiry. The vendor assigns the UAT host; no default endpoint.
 // https://www.creditguard.co.il/wp-content/uploads/2020/06/CG-Gateway-Redirect-API-1.pdf
 // https://www.creditguard.co.il/wp-content/uploads/2019/07/Inquire-Transactions-XML-API.pdf
+// https://www.creditguard.co.il/wp-content/uploads/2019/01/inquireTransactions.pdf
 // An observation on one transaction cannot certify settlement or release a register lock.
 const uid = value => typeof value === 'string' && /^\d{1,20}$/.test(value);
 const unknown = reason => ({ status: 'unknown', reason });
-const statuses = new Set(['Authorized', 'Captured', 'Settled', 'Transmitted', 'Transferred',
-  'Pending', 'Rejected', 'Expired', 'Cancelled', 'ChargedBack', 'Error', 'Other']);
+const statuses = ['Authorized', 'Captured', 'Settled', 'Transmitted', 'Transferred',
+  'Pending', 'Rejected', 'Cancelled', 'Error', 'Other'];
 const limit = 256 * 1024;
 
 async function readReply(response) {
@@ -72,8 +73,9 @@ function inspect(xml, terminal, family, target, amount) {
   }
   if (!match || child(match, 'currency').text !== 'ILS' || child(match, 'total').text !== String(amount))
     return unknown('mismatch');
-  const financialStatus = child(match, 'financialStatus').text;
-  if (!statuses.has(financialStatus) || child(match, 'status').text !== '000') return unknown('unconfirmed');
+  const reported = child(match, 'financialStatus').text;
+  const financialStatus = statuses.find(value => value === reported || value.toUpperCase() === reported);
+  if (!financialStatus || child(match, 'status').text !== '000') return unknown('unconfirmed');
   return { status: 'observed', financialStatus, amountAgorot: amount, currency: 'ILS' };
 }
 

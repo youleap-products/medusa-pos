@@ -70,7 +70,7 @@ test('discards mismatched, ambiguous, incomplete or malformed replies', async ()
 
 test('selects only the named transaction and never promotes a pending observation to approval', async () => {
   const related = row.replace('321', '322');
-  const result = await observe(xml.replace('Transmitted', 'Pending').replace('<transactions>', '<transactions>' + related)
+  const result = await observe(xml.replace('Transmitted', 'PENDING').replace('<transactions>', '<transactions>' + related)
     .replace('Match>1', 'Match>2'));
   assert.deepEqual(result, { status: 'observed', financialStatus: 'Pending', amountAgorot: 60000, currency: 'ILS' });
 });
