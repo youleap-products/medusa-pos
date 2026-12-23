@@ -9,8 +9,7 @@ const resources = {};
 const secretIds = [];
 const env = { TABLE:ref('Claims') };
 const shapes = {
-  Medusa: { environment:'staging',stagingConfirmed:'no',baseUrl:'https://argento-rms.youleap.com',
-    token:'',branchId:'',salesChannelId:'',locationId:'' },
+  Medusa: { environment:'isolated',mode:'synthetic' },
   Hyp: { environment:'sandbox',sandboxUrl:'',terminalNumber:'',username:'',password:'',
     cgUid:'',tranId:'',amountAgorot:'' },
   Rivhit: { environment:'sandbox',apiToken:'',testAccountConfirmed:'no' },
@@ -23,6 +22,7 @@ for (const [key,shape] of Object.entries(shapes)) {
     Properties:{Name:secret,Description:'You POS HYP - test credentials only. No production access.',
       SecretString:JSON.stringify(shape)},
   };
+  if (key === 'Medusa') continue; // Reserved placeholder only, no read permission.
   secretIds.push(ref(logical));
   env[key.toUpperCase()] = ref(logical);
 }
@@ -45,7 +45,7 @@ resources.Execution = {Type:'AWS::IAM::Role',Properties:{
 // CloudFormation inline Lambda uses index.js. Bundle just these local modules
 // with lexical isolation and named imports, leaving the AWS SDK in the runtime.
 export function bundle() {
-  const modules = ['medusa','argento','hyp','rivhit','providerSecrets','awsClaims','awsHandler'];
+  const modules = ['medusa','fixtures','hyp','rivhit','providerSecrets','awsClaims','awsHandler'];
   let code = "'use strict';\n";
   for (const file of modules) {
     let src = readFileSync(new URL('../server/'+file+'.mjs',import.meta.url),'utf8');
@@ -62,7 +62,7 @@ const sm = new SecretsManagerClient({maxAttempts:2});
 const claims = mod_awsClaims.createClaims({table:process.env.TABLE,
   client:new DynamoDBClient({maxAttempts:1}),PutItemCommand,GetItemCommand});
 async function readSecret(key) {
-  if (!['MEDUSA','HYP','RIVHIT'].includes(key)) throw Error();
+  if (!['HYP','RIVHIT'].includes(key)) throw Error();
   const data = await sm.send(new GetSecretValueCommand({SecretId:process.env[key]}));
   const value = data.SecretString;
   if (!value || Object.values(JSON.parse(value)).some(v=>v===''))

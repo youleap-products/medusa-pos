@@ -28,6 +28,7 @@ export function createMedusaReader({ baseUrl, token, branchId, salesChannelId, l
     typeof token === 'string' && token.length && !/\s/.test(token) && URL.canParse(baseUrl), 'MEDUSA_CONFIG');
   const base = new URL(baseUrl);
   const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(base.hostname);
+  requireValue(loopback || (base.hostname.endsWith('.invalid') && fetchImpl !== globalThis.fetch), 'MEDUSA_CONFIG');
   requireValue((base.protocol === 'https:' || (loopback && base.protocol === 'http:')) &&
     !base.username && !base.password && !base.search && !base.hash, 'MEDUSA_CONFIG');
   base.pathname = base.pathname.replace(/\/*$/, '/');

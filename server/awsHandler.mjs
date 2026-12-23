@@ -1,6 +1,5 @@
 // Invoked only through signed AWS Invoke. No URL, request forwarding or provider writes.
-import { checkArgentoHealth, parseArgentoSecret } from './argento.mjs';
-import { createMedusaReader } from './medusa.mjs';
+import { demoReader, demoBranch } from './fixtures.mjs';
 import { hypSecret, rivhitSecret } from './providerSecrets.mjs';
 import { checkRivhitConnection } from './rivhit.mjs';
 import { createHypInquiry } from './hyp.mjs';
@@ -16,8 +15,7 @@ export function makeHandler({readSecret,claims,fetchImpl=fetch}) {
     const action = event?.action;
     try {
       if (action === 'health' && exact(event,['action'])) {
-        const {ok} = await checkArgentoHealth({fetchImpl});
-        return {ok,service:'argento',check:'reachability-only'};
+        return {ok:true,service:'you-pos-hyp-staging',mode:'synthetic'};
       }
       if (action === 'storage' && exact(event,['action'])) {
         await claims.status({branchId:'internal',draftId:'connectivity'});
@@ -37,10 +35,8 @@ export function makeHandler({readSecret,claims,fetchImpl=fetch}) {
         return {ok:result.status === 'observed',check:'reference-only'};
       }
       if (action === 'medusa' && exact(event,['action'])) {
-        const cfg = parseArgentoSecret(await readSecret('MEDUSA'));
-        const reader = createMedusaReader({...cfg,fetchImpl});
-        await reader.checkLocation();
-        return {ok:true,check:'branch-channel-location'};
+        await demoReader().checkLocation();
+        return {ok:true,mode:'synthetic',check:'fixture-location'};
       }
       if (!['verify','claim','status'].includes(action)) return invalid();
       const draft = event.draft;
@@ -52,18 +48,17 @@ export function makeHandler({readSecret,claims,fetchImpl=fetch}) {
         draft.lines.some(l=>!exact(l,['id','quantity','unitAgorot']) || !id(l.id) ||
           !positive(l.quantity) || !Number.isSafeInteger(l.unitAgorot) || l.unitAgorot < 0)) return invalid();
       if (action === 'claim' && !exact(event.attempt,['registerId','attemptId','amountAgorot','method'])) return invalid();
-      const cfg = parseArgentoSecret(await readSecret('MEDUSA'));
-      const source = await createMedusaReader({...cfg,fetchImpl}).verifyDraft({...draft,branchId:cfg.branchId});
+      const source = await demoReader().verifyDraft({...draft,branchId:demoBranch()});
       const {branchId,draftId,totalAgorot} = source;
       if (action === 'claim') return await claims.claim({...event.attempt,branchId,draftId,totalAgorot});
       const state = await claims.status({branchId,draftId});
       if (action === 'status') return state;
       if (state.blocked) return {verified:false,code:'CLAIM_BLOCKED'};
-      return {verified:true,branchId,draftId,totalAgorot};
+      return {verified:true,mode:'synthetic',branchId,draftId,totalAgorot};
     } catch (err) {
       const allowed = ['INVALID_REQUEST','LEDGER_UNAVAILABLE','CLAIM_BLOCKED','MEDUSA_SCOPE','MEDUSA_AUTH',
         'MEDUSA_FORBIDDEN','MEDUSA_UNAVAILABLE','MEDUSA_TOTAL_CHANGED','MEDUSA_LINES_CHANGED','MEDUSA_CUSTOMER_CHANGED',
-        'RIVHIT_AUTH_FAILED','SECRET_PENDING','ARGENTO_CONFIG'];
+        'RIVHIT_AUTH_FAILED','SECRET_PENDING'];
       return {ok:false,code:allowed.includes(err?.code) ? err.code : 'UNVERIFIED'};
     }
   };

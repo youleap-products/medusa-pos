@@ -2,13 +2,22 @@
 
 הפריסה ב־eu-west-1 נקראת `you-pos-hyp-staging`. הפונקציה פרטית ומתבצעת לפי דרישה עם AWS IAM. אין כתובת ציבורית, שירות קבוע או NAT ייעודי. מחשב קופה לא מקבל הרשאות AWS. השרת מופרד ממסלול המחשב ומשרת ההדמיה המקומי.
 
+## בידוד מסביבות לקוח
+
+אימות טיוטות בענן משתמש בנתונים סינתטיים בלבד. אין חיבור ל־Medusa של לקוח, אין צורך בפרטי לקוח ואין הרשאת קריאה לסוד Medusa. יש להשתמש רק בעמדת הדגמה עצמאית. תוצאת אימות לטיוטת דוגמה אינה ראיה לאינטגרציה מול Medusa פעילה.
+
+אירוע בדיקה ללא כתיבה
+
+```json
+{"action":"verify","draft":{"draftId":"demo-draft-1","totalAgorot":100000,"currency":"ILS","customerId":null,"lines":[{"id":"demo-line","quantity":1,"unitAgorot":100000}]}}
+```
+
 ## הזנת פרטי בדיקות
 
 בכל קישור בוחרים **Retrieve secret value** ואז **Edit**, מעדכנים את הערכים הקיימים ושומרים עם **Save**. כל הערכים הם מחרוזות. אין להוסיף שדות, לשנות שמות שדות או להכניס פרטי ייצור. יש לשמור כל סוד ישירות בחשבון הארגוני. אין להעתיק אותו לקוד, לצ׳אט, לצילום מסך או לקובץ של אפליקציית הקופה.
 
 | סוד | הערכים הדרושים |
 |---|---|
-| [Medusa](https://eu-west-1.console.aws.amazon.com/secretsmanager/secret?name=you-pos-hyp%2Fstaging%2Fmedusa&region=eu-west-1) | לאחר אימות שהכתובת של ארג׳נטו מאושרת לבדיקות, מזינים אסימון API מוגבל לקריאה ב־token, ואת branchId, salesChannelId, locationId. משנים stagingConfirmed ל־yes רק אחרי האימות. אם הכתובת שונה, עוצרים ומעדכנים את יעד השרת בקוד ובפריסה לפני ההזנה. |
 | [HYP / CreditGuard](https://eu-west-1.console.aws.amazon.com/secretsmanager/secret?name=you-pos-hyp%2Fstaging%2Fhyp&region=eu-west-1) | sandboxUrl של UAT בפורמט הנתמך ב־server/hyp.mjs, מספר terminalNumber, שם username וסיסמת password עם הרשאת בירור. מעסקת בדיקה קיימת מוסיפים cgUid, tranId ו־amountAgorot באגורות. אין להזין כרטיס או פרטי מסוף ייצור. חיבור Caspit הפיזי נבדק בנפרד על המכשיר. |
 | [ריווחית](https://eu-west-1.console.aws.amazon.com/secretsmanager/secret?name=you-pos-hyp%2Fstaging%2Frivhit&region=eu-west-1) | apiToken מחשבון בדיקות ריווחית אונליין. משנים testAccountConfirmed ל־yes רק אחרי אימות החברה. בדיקת החיבור קוראת סוגי מסמכים בלבד. |
 
@@ -20,9 +29,9 @@
 
 | פעולה | מה בודקים |
 |---|---|
-| health | זמינות הנתיב הקבוע של ארג׳נטו ללא הזדהות |
+| health | בדיקת השירות הפנימי בלבד |
 | storage | קריאה עקבית בטבלת DynamoDB של הבדיקות |
-| medusa | הרשאת קריאה והתאמת ערוץ למיקום מלאי |
+| medusa | התאמת ערוץ מדומה למיקום מלאי מדומה |
 | hyp | התאמת תשובה לאסמכתה וסכום בחשבון UAT. תוצאה חיובית מעידה שהעסקה זוהתה, בלי קביעה אם הושלמה |
 | rivhit | קריאת סוגי מסמכים וזיהוי תמיכה בחשבונית מס־קבלה |
 
@@ -30,7 +39,7 @@ SECRET_PENDING מציין ששדות טרם מולאו. כשל אימות או �
 
 ## חיבור עמדה
 
-לצורך בדיקת טיוטה דרך הקופה מפעילים את שירות התיווך הפרטי על מארח בדיקות מהימן עם Node 24 והרשאת lambda:InvokeFunction מצומצמת לפונקציה הזו. מגדירים בו POS_MODE=sandbox, את POS_AWS_ACCOUNT של החשבון שאומת, את POS_BRANCH ואת POS_REGISTERS_JSON לפי [הוראות העמדות](HYP-STAGING.md). משתמשים בתפקיד AWS זמני ואסימון עמדה ייחודי. אין צורך בהרשאת גישה ישירה לסודות.
+לצורך בדיקת טיוטה דרך הקופה מפעילים את שירות התיווך הפרטי על מארח בדיקות מהימן עם Node 24 והרשאת lambda:InvokeFunction מצומצמת לפונקציה הזו. מגדירים בו POS_MODE=sandbox, את POS_AWS_ACCOUNT של החשבון שאומת, את POS_BRANCH עם הערך demo-store ואת POS_REGISTERS_JSON לפי [הוראות העמדות](HYP-STAGING.md). משתמשים בתפקיד AWS זמני ואסימון עמדה ייחודי. אין צורך בהרשאת גישה ישירה לסודות.
 
 ```sh
 npm ci --prefix infra --ignore-scripts --no-audit --no-fund
@@ -41,6 +50,6 @@ node infra/relay.mjs
 
 ## בדיקות ותפעול
 
-הפקודה `node infra/build-staging.mjs` מפיקה את תבנית CloudFormation ללא ערכי גישה. מריצים `node --experimental-strip-types --test server/*.test.mjs` לפני שינוי. הלוגים נשמרים שבעה ימים. שלושת הסודות והטבלה מוגדרים להישמר במחיקת תשתית מוצלחת כדי למנוע אובדן מידע. עלויות השמירה יכולות להימשך גם לאחר מחיקת ה־stack.
+הפקודה `node infra/build-staging.mjs` מפיקה את תבנית CloudFormation ללא ערכי גישה. מריצים `node --experimental-strip-types --test server/*.test.mjs` לפני שינוי. הלוגים נשמרים שבעה ימים. הסודות והטבלה מוגדרים להישמר במחיקת תשתית מוצלחת כדי למנוע אובדן מידע. עלויות השמירה יכולות להימשך גם לאחר מחיקת ה־stack.
 
-ב־23.12.2026 ההקמה הסתיימה. health ו־storage הצליחו ב־Lambda. חמישה ניסיונות כתיבה מותנית ישירות לטבלה על אותה רשומת בדיקה הובילו לכתיבה אחת וארבע חסימות. זוהי בדיקת מסד בלבד. טרם אומתה מכירה מקצה לקצה על מכשירי קופה.
+בדיקות במצב synthetic מאמתות את האימות הפנימי בלבד. לפני בדיקה על מכשיר יש לוודא שהקופה כולה מחוברת לתשתית בדיקות עצמאית ושאינה כוללת נתוני לקוח.
