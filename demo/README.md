@@ -70,3 +70,24 @@ sudo -u posdemo bash -ec 'cd /opt/pos/store && export PATH=/opt/pos-node/bin:/us
 tar czf /tmp/pos-demo.tgz demo/{medusa-config.ts,tsconfig.json,seed.ts,catalog.ts,drafts.ts,cycle.ts,sale.ts,return.ts,reconcile.ts,cashier.ts,cashier.html,cashier.js,cashier-server.mjs,shift.mjs,tenders.ts,checkout.mjs,verify.mjs,store-reader.mjs,lanes.mjs,race.mjs,install.sh} server/{medusa,gateway}.mjs scripts/hyp/persistentLedger.mjs utils/payment/{pilotLedger,stagingClient}.ts utils/shifts/pilotShift.ts
 sha256sum /tmp/pos-demo.tgz
 ```
+
+## מסך PilotRegister עם Medusa מקומית
+
+מריצים את הרכיב הקיים של האפליקציה ב־React Native Web עם דגל דמו מקומי. אין להפעיל אותו בבניית הפצה. נדרשים Node 24, תלויות היישום כולל React Native Web ו־esbuild 0.25.12 בסביבת הפיתוח. נדרש עותק מקומי מבודד של חנות הדמו תחת `store`, עם PostgreSQL ונתוני ההתחלה הסינתטיים, Medusa מקומית ו־lanes כמפורט לעיל. אין להפעיל יחד עם מסך התרגול הישן או תרחיש המכירה וההחזרה. המסלולים משתמשים באותו מלאי התחלתי. אין צורך בשינוי תשתיות, בהתקנת שירות או בחיבור ספק.
+
+משורש הריפו, בסביבת פיתוח חד־פעמית בלבד
+
+```bash
+node demo/build-register.mjs
+cp demo/{cycle,sale,return,reconcile,tenders,register,register-sale,register-cart}.ts store/src/scripts/
+cd store
+node_modules/.bin/tsc --noEmit
+POS_DEMO_REGISTER=yes POS_DEMO_SEED=yes POS_DEMO_CYCLE=yes MEDUSA_DISABLE_TELEMETRY=true node --experimental-strip-types node_modules/.bin/medusa exec ./src/scripts/register.ts
+```
+
+פותחים רק ב־`http://127.0.0.1:8790`. הבנייה המקומית יוצרת את `store/.medusa/register.js`. אין לכלול את תיקיית החנות, מסדי נתונים, קובצי הגדרות או את התוצר הבנוי ב־Git.
+
+* בוחרים לקוח מתוך 100 לקוחות דמו ומוסיפים עד שתי יחידות מכל אחד משלושת הדגמים DEMO-0001 עד DEMO-0003. נרשמת מכירה אחת בצפון בתשלום ידני מדומה. מחיר, סכום, שיוך סניף ומלאי נבדקים בשרת. מזהה ההזמנה מופיע לאחר בדיקת המסירה והתאמת העסקה. דוח X ביומן הוא תצוגה מחושבת של מכירה אחת.
+* אחרי אובדן תשובה הקופה מבקשת מצב בלבד. טיוטה מאומתת ללא תשלום מצריכה אישור המשך מפורש עם אותו לקוח ואותו סל. במצב לא ודאי הקופה נשארת נעולה לבירור. אין למחוק רשומה או לשנות מזהה כדי לנסות מחדש.
+* משורש הריפו מריצים `python demo/check-register.py` עם Playwright ו־Chromium על מסד דמו חדש. הבדיקה מבצעת מכירה, משמיטה את תשובת המכירה ובודקת רענון, ניסיון חוזר ושינוי בקשה.
+* לבדיקת ניתוק לפני תשלום משתמשים בעותק דמו חדש נוסף ומתחילים ללא lanes. מריצים `python demo/check-register.py --offline`. שומרים את מזהה הטיוטה שהודפס. מפעילים את lanes ומפעילים מחדש את תהליך register בלבד מול אותו מסד. מריצים `python demo/check-register.py --resume ORDER_ID` עם המזהה שהודפס. הבדיקה מאשרת את המשך אותה טיוטה מהמסך ובודקת התאוששות לאחר אובדן התשובה.

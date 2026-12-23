@@ -5,6 +5,14 @@ import { PilotOperations } from '@/components/hyp/PilotOperations';
 import { pilotCustomers, pilotProducts } from '@/utils/inventory/pilotCatalog';
 import { createPilotBook } from '@/utils/inventory/pilotBook';
 import { changeQuantity, lookup, quote, type Quantities } from './registerCart';
+import { MedusaCheckout, medusaDemo } from './MedusaCheckout';
+
+function searchCatalog(value: string) {
+  const result = lookup(value);
+  if (!medusaDemo) return result;
+  const products = result.products.filter(product => /^item-[123]$/.test(product.id));
+  return { products, exact: result.exact && products.length > 0 };
+}
 
 const money = (amount: number) => (amount / 100).toFixed(2) + ' ₪';
 const guest = { id: 'guest', name: 'לקוח מזדמן', credit: false };
@@ -34,7 +42,8 @@ function Action({ title, onPress, disabled, label }: {
 export function PilotRegister({ onExit }: { onExit: () => void }) {
   const [book] = useState(() => createPilotBook(pilotProducts, pilotCustomers));
   const [, refreshStock] = useReducer((version: number) => version + 1, 0);
-  const [locked, setLocked] = useState(false);
+  const [locked, setLocked] = useState(medusaDemo);
+  const [sold, setSold] = useState(false);
   const [quantities, setQuantities] = useState<Quantities>({});
   const [customerId, setCustomerId] = useState('guest');
   const [selecting, setSelecting] = useState(false);
@@ -46,7 +55,7 @@ export function PilotRegister({ onExit }: { onExit: () => void }) {
   const wide = useWindowDimensions().width >= 840;
   const customer = pilotCustomers.find(c => c.id === customerId) ?? guest;
   const cart = useMemo(() => quote(customer.id, quantities), [customer.id, quantities]);
-  const { products, exact } = useMemo(() => lookup(query), [query]);
+  const { products, exact } = useMemo(() => searchCatalog(query), [query]);
   const filteredCustomers = pilotCustomers.filter(c =>
     [c.name, c.id].some(field => field.toLowerCase().includes(customerFilter.trim().toLowerCase())),
   );
@@ -75,11 +84,16 @@ export function PilotRegister({ onExit }: { onExit: () => void }) {
     setMessage('');
   }
 
+  function availableFor(id: string) {
+    const quantity = book.available(id);
+    return medusaDemo ? Math.min(quantity, 2) : quantity;
+  }
+
   function change(product: (typeof pilotProducts)[number], delta: 1 | -1) {
     if (locked) return;
-    const stock = book.available(product.id);
+    const stock = availableFor(product.id);
     if (delta > 0 && (quantities[product.id] ?? 0) >= stock) {
-      setMessage('אין עוד יחידות זמינות להוספה.');
+      setMessage(medusaDemo ? 'בתרגול ניתן להוסיף עד שתי יחידות מכל דגם.' : 'אין עוד יחידות זמינות להוספה.');
       return;
     }
     setQuantities(current => changeQuantity(current, product, delta, stock));
@@ -93,7 +107,7 @@ export function PilotRegister({ onExit }: { onExit: () => void }) {
 
   function submit(value: string) {
     if (locked || !value.trim()) return;
-    const result = lookup(value);
+    const result = searchCatalog(value);
     if (result.exact && result.products.length === 1) {
       change(result.products[0], 1);
       return;
@@ -108,9 +122,9 @@ export function PilotRegister({ onExit }: { onExit: () => void }) {
         <View style={s.row}>
           <View style={s.flex}>
             <Text style={s.heading}>קופת HYP · הדמיה</Text>
-            <Text style={s.sub}>נתונים לדוגמה בלבד · יציאה מאפסת את ההדמיה</Text>
+            <Text style={s.sub}>{medusaDemo ? 'חנות דמו מקומית · העסקה נשמרת גם לאחר יציאה' : 'נתונים לדוגמה בלבד · יציאה מאפסת את ההדמיה'}</Text>
           </View>
-          <Action title="יציאה" disabled={locked} onPress={onExit} />
+          <Action title="יציאה" disabled={locked && !medusaDemo} onPress={onExit} />
         </View>
         <View style={[s.columns, wide && s.wide]}>
           <View style={[s.panel, wide && s.flex]}>
@@ -136,13 +150,13 @@ export function PilotRegister({ onExit }: { onExit: () => void }) {
             {!products.length && <Text style={s.sub}>לא נמצאו פריטים</Text>}
             {!!message && <Text accessibilityLiveRegion="polite" style={s.notice}>{message}</Text>}
             {products.slice(page * pageSize, (page + 1) * pageSize).map(product => {
-              const available = book.available(product.id);
+              const available = availableFor(product.id);
               const remaining = available - (quantities[product.id] ?? 0);
               return (
                 <View key={product.id} style={s.line}>
                   <View style={s.flex}>
                     <Text style={s.name}>{product.name}</Text>
-                    <Text style={s.sub}>{product.sku} · {money(product.unitAgorot)} · במלאי {available}</Text>
+                    <Text style={s.sub}>{product.sku} · {money(product.unitAgorot)} · {medusaDemo ? 'מגבלת תרגול' : 'במלאי'} {available}</Text>
                   </View>
                   <Action
                     title={available === 0 ? 'אזל' : remaining <= 0 ? 'בסל' : 'הוספה'}
@@ -164,7 +178,7 @@ export function PilotRegister({ onExit }: { onExit: () => void }) {
           <View style={[s.columns, wide && s.flex]}>
             <View style={s.panel}>
               <View style={s.row}>
-                <Text style={[s.title, s.flex]}>{customer.name}</Text>
+                <Text style={[s.title, s.flex]}>{medusaDemo && customer.id === 'guest' ? 'טרם נבחר לקוח' : customer.name}</Text>
                 <Action title={selecting ? 'סגירה' : 'בחירת לקוח'} onPress={() => setSelecting(!selecting)} disabled={locked} />
                 {customer.id !== 'guest' && <Action title="ניקוי" label="ניקוי הלקוח" onPress={() => selectCustomer('guest')} disabled={locked} />}
               </View>
@@ -196,13 +210,22 @@ export function PilotRegister({ onExit }: { onExit: () => void }) {
                   </View>
                   <Action title="−" label={'הפחתה ' + item.name} disabled={locked} onPress={() => change(item, -1)} />
                   <Text style={s.name}>{quantities[item.id]}</Text>
-                  <Action title="+" label={'הוספה ' + item.name} disabled={locked || quantities[item.id] >= book.available(item.id)} onPress={() => change(item, 1)} />
+                  <Action title="+" label={'הוספה ' + item.name} disabled={locked || quantities[item.id] >= availableFor(item.id)} onPress={() => change(item, 1)} />
                 </View>
               ))}
-              <Text style={s.heading}>לתשלום {money(cart.totalAgorot)}</Text>
-              {locked && <Text style={s.warning}>הסל נעול עד לסיום הטיפול בתשלום.</Text>}
+              <Text style={s.heading}>{sold ? 'שולם בדמו' : 'לתשלום'} {money(cart.totalAgorot)}</Text>
+              {locked && !sold && <Text style={s.warning}>הסל נעול עד לסיום הטיפול בתשלום.</Text>}
             </View>
-            <PilotOperations
+            {medusaDemo ? <MedusaCheckout
+              cart={{customerId:customer.id,lines:cart.lines,totalAgorot:cart.totalAgorot}}
+              onLockChange={setLocked}
+              onRestore={saved => {
+                setCustomerId(saved.customerId);
+                setQuantities(Object.fromEntries(saved.lines.map(line => [line.id,line.quantity])));
+                setMessage('');
+                setSold(saved.state === 'sold');
+              }}
+            /> : <PilotOperations
               book={book}
               lines={cart.lines}
               customerId={customer.id}
@@ -212,7 +235,7 @@ export function PilotRegister({ onExit }: { onExit: () => void }) {
               onLockChange={setLocked}
               onStockChange={refreshStock}
               onComplete={reset}
-            />
+            />}
           </View>
         </View>
       </ScrollView>
