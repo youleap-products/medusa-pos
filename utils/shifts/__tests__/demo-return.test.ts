@@ -1,4 +1,13 @@
-import { planReturn, readReturn, returnPath, ReturnRecord, syncReturn } from '../demo-return';
+import {
+  deliveryProof,
+  matchHandover,
+  handoverReviewPath,
+  planReturn,
+  readReturn,
+  returnPath,
+  ReturnRecord,
+  syncReturn,
+} from '../demo-return';
 
 const row = { id: 'a', quantity: 1 },
   other = { id: 'b', quantity: 1 };
@@ -320,4 +329,80 @@ describe('pre-dispatch recovery', () => {
     { ...receiving, receipt: null },
     { ...receiving, returned: null },
   ])('malformed queued entry %#', (bad) => expect(() => readReturn(bad, context)).toThrow());
+});
+
+describe('Recorded delivery review', () => {
+  const delivered = '2026-12-23T09:10:11.123Z';
+  const recorded = { ...context, shift: key(1), delivered, state: 'recorded' as const };
+  const matched = { ...recorded, state: 'matched' as const };
+  test('the route is fixed to the order', () => {
+    expect(handoverReviewPath(context.sale)).toEqual('/admin/orders/order_1/pos-demo-handover-review');
+    expect(() => handoverReviewPath('order_1/next')).toThrow();
+    expect(deliveryProof(recorded, context, delivered)).toEqual(recorded);
+  });
+  test.each([
+    null,
+    undefined,
+    { ...recorded, shift: '123' },
+    { ...recorded, confirm: true },
+    { ...recorded, delivered: '2026-12-23' },
+    { ...recorded, state: 'review' },
+    { ...recorded, lines: [row, row] },
+    { ...recorded, lines: [row, { ...other, quantity: 2 }] },
+    { ...recorded, amount: 200001 },
+    { ...recorded, lines: [] },
+  ])('invalid delivery evidence %p', (raw) => {
+    expect(() => deliveryProof(raw, context, delivered)).toThrow();
+  });
+  test.each([
+    { sale: 'next' },
+    { payment: 'next' },
+    { customer: 'next' },
+    { fulfillment: 'next' },
+    { location: 'next' },
+    { clerk: 'next' },
+    { shift: key(2) },
+    { delivered: '2026-12-23T09:10:11.124Z' },
+  ])('changed context prevents submission and late acceptance %p', async (patch) => {
+    const lost = { ...matched, ...patch };
+    const before = fixture(lost);
+    await expect(matchHandover(recorded, before.io)).rejects.toThrow();
+    expect(before.io.send).not.toHaveBeenCalled();
+    const after = fixture(recorded);
+    after.io.send.mockImplementationOnce(async () => after.set(lost));
+    await expect(matchHandover(recorded, after.io)).rejects.toThrow();
+    expect(after.io.send).toHaveBeenCalledTimes(1);
+  });
+  test('other station matched while reading', async () => {
+    const { io } = fixture(matched);
+    await expect(matchHandover(recorded, io)).resolves.toBeUndefined();
+    await expect(matchHandover(matched, io)).rejects.toThrow();
+    expect(io.send).not.toHaveBeenCalled();
+  });
+  test('dropped response is resolved by an exact match only', async () => {
+    const f = fixture(recorded);
+    f.io.send.mockImplementationOnce(async () => {
+      f.set(matched);
+      throw Error('offline');
+    });
+    await expect(matchHandover(recorded, f.io)).resolves.toBeUndefined();
+    expect(f.io.send).toHaveBeenCalledTimes(1);
+    expect(f.io.send).toHaveBeenCalledWith({ ...context, shift: recorded.shift, delivered, confirm: true });
+    expect(f.io.read).toHaveBeenCalledTimes(2);
+  });
+  test('a positive response alone is insufficient', async () => {
+    const f = fixture(recorded);
+    f.io.send.mockImplementationOnce(async () => undefined);
+    await expect(matchHandover(recorded, f.io)).rejects.toThrow();
+    expect(f.io.send).toHaveBeenCalledTimes(1);
+    expect(f.io.read).toHaveBeenCalledTimes(2);
+  });
+  test.each([true, false])('session lost before or after sending %s', async (before) => {
+    const f = fixture(recorded);
+    f.io.send.mockImplementationOnce(async () => f.set(matched));
+    if (!before) f.io.current.mockResolvedValueOnce(true);
+    f.io.current.mockResolvedValueOnce(false);
+    await expect(matchHandover(recorded, f.io)).rejects.toThrow();
+    expect(f.io.send).toHaveBeenCalledTimes(before ? 0 : 1);
+  });
 });

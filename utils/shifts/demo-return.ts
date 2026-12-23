@@ -240,3 +240,53 @@ export async function syncReturn(context: ReturnIdentity, io: IO, intent?: Retur
     if (intent) writing.delete(sale);
   }
 }
+
+// An already delivered order can be missing its local journal update. This
+// operation verifies that observation and never dispatches a second delivery.
+const handover = identity.extend({ shift: uuid, delivered: z.iso.datetime(), state: z.enum(['recorded', 'matched']) });
+export type Handover = z.infer<typeof handover>;
+type MatchHandover = Omit<Handover, 'state'> & { confirm: true };
+export function handoverReviewPath(sale: string) {
+  return '/admin/orders/' + key.parse(sale) + '/pos-demo-handover-review';
+}
+export function deliveryProof(raw: unknown, context: ReturnIdentity, when: string) {
+  const result = handover.parse(raw);
+  check(same(result, identity.parse(context)) && result.delivered === when);
+  return result;
+}
+export async function matchHandover(
+  approved: Handover,
+  io: {
+    current: () => Promise<boolean>;
+    read: () => Promise<unknown>;
+    send: (body: MatchHandover) => Promise<unknown>;
+  },
+) {
+  const { state, ...context } = handover.parse(approved);
+  check(state === 'recorded');
+  const verify = async () => {
+    const result = deliveryProof(
+      await io.read(),
+      {
+        sale: context.sale,
+        clerk: context.clerk,
+        customer: context.customer,
+        location: context.location,
+        fulfillment: context.fulfillment,
+        payment: context.payment,
+        lines: context.lines,
+        amount: context.amount,
+      },
+      context.delivered,
+    );
+    check(result.shift === context.shift && (await io.current()));
+    return result.state;
+  };
+  if ((await verify()) === 'matched') return;
+  try {
+    await io.send({ ...context, confirm: true });
+  } catch {
+    /* Read the same receipt again. */
+  }
+  check((await verify()) === 'matched');
+}

@@ -19,10 +19,21 @@ export function DemoDelivery({ order }: { order: AdminOrder }) {
   const sent = React.useRef(false);
   if (!allowDemoDelivery(simulatedTerminal, process.env.EXPO_PUBLIC_POS_PICKUP_LAB, medusaUrl)) return null;
   const item = order.fulfillments?.[0];
-  if (!location || !item?.id || order.fulfillments?.length !== 1 || item.location_id !== location.id ||
-      item.canceled_at || item.delivered_at || order.status !== 'completed' || order.payment_status !== 'captured' ||
-      order.fulfillment_status !== 'fulfilled' || order.currency_code !== 'ils' ||
-      !item.shipping_option_id || order.metadata?.pos_shipping_option_id !== item.shipping_option_id) return null;
+  if (
+    !location ||
+    !item?.id ||
+    order.fulfillments?.length !== 1 ||
+    item.location_id !== location.id ||
+    item.canceled_at ||
+    item.delivered_at ||
+    order.status !== 'completed' ||
+    order.payment_status !== 'captured' ||
+    order.fulfillment_status !== 'fulfilled' ||
+    order.currency_code !== 'ils' ||
+    !item.shipping_option_id ||
+    order.metadata?.pos_shipping_option_id !== item.shipping_option_id
+  )
+    return null;
 
   async function handOver() {
     if (sent.current || !location || !item) return;
@@ -46,7 +57,12 @@ export function DemoDelivery({ order }: { order: AdminOrder }) {
     <View className="mt-4 gap-2">
       <Text>Local simulation · {location.name}</Text>
       {state === 'review' ? (
-        <Text>Check the pickup record before continuing.</Text>
+        <>
+          <Text>Check the pickup record before continuing.</Text>
+          <Button variant="outline" onPress={() => void client.invalidateQueries({ queryKey: ['orders'] })}>
+            Read pickup status
+          </Button>
+        </>
       ) : state === 'done' ? (
         <Text>Demo handover confirmed</Text>
       ) : (

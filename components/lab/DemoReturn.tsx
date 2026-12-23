@@ -8,6 +8,10 @@ import {
   type ReturnIdentity,
   type ReturnRecord,
   type ReturnPlan,
+  type Handover,
+  handoverReviewPath,
+  deliveryProof,
+  matchHandover,
   type ReturnCommand,
   planReturn,
   returnPath,
@@ -73,15 +77,23 @@ function ReturnPanel({ scope, site, order }: { scope: ReturnIdentity; site: stri
   const [error, setError] = React.useState(false);
   const [preview, setPreview] = React.useState<ReturnPlan>();
   const [canStop, setCanStop] = React.useState<ReturnCommand>();
+  const delivered = order.fulfillments?.[0]?.delivered_at;
+  const [proof, setProof] = React.useState<Handover>();
+  const [agree, setAgree] = React.useState(false);
+  const accepted = React.useRef<Handover | null>(null);
   const [stopped, setStopped] = React.useState(false);
   const generation = React.useRef(0);
   const working = React.useRef(false);
   const reviewed = React.useRef<ReturnPlan | null>(null);
   const refresh = React.useCallback(
-    async (intent?: ReturnPlan) => {
+    async (intent?: ReturnPlan, approved?: Handover) => {
+      if (approved && accepted.current !== approved) return;
       if (working.current || (intent && reviewed.current !== intent)) return;
       const version = ++generation.current;
       reviewed.current = null;
+      accepted.current = null;
+      setProof(undefined);
+      setAgree(false);
       working.current = true;
       setPreview(undefined);
       setBook(undefined);
@@ -115,7 +127,22 @@ function ReturnPanel({ scope, site, order }: { scope: ReturnIdentity; site: stri
           clearTimeout(timer);
         }
       };
+      const storage = demoReturnStorage(identity.sale);
+      const delivery = async (body?: object) => {
+        const timeout = new AbortController();
+        const timer = setTimeout(() => timeout.abort(), 12000);
+        try {
+          return await sdk.client.fetch(handoverReviewPath(identity.sale), {
+            ...(body ? { method: 'POST', body } : { method: 'GET', cache: 'no-store' as const }),
+            signal: timeout.signal,
+          });
+        } finally {
+          clearTimeout(timer);
+        }
+      };
+      const active = async () => (await storage.get()) === null && (await current());
       try {
+        if (approved) await matchHandover(approved, { current: active, read: () => delivery(), send: delivery });
         const result = await syncReturn(
           identity,
           {
@@ -133,7 +160,20 @@ function ReturnPanel({ scope, site, order }: { scope: ReturnIdentity; site: stri
         setCanStop(result.canStop);
         setStopped(!!result.stopped);
         if (result.verified || intent) void client.invalidateQueries({ queryKey: ['orders'] });
-      } catch {
+      } catch (e) {
+        if (!intent && !approved && delivered && e && typeof e === 'object' && 'status' in e && e.status === 409) {
+          try {
+            if (await active()) {
+              const found = deliveryProof(await delivery(), identity, new Date(delivered).toISOString());
+              if (found.state === 'recorded' && (await active())) {
+                setProof(found);
+                return;
+              }
+            }
+          } catch {
+            /* Keep the failed verification visible. */
+          }
+        }
         if (version === generation.current) setError(true);
       } finally {
         if (version === generation.current) {
@@ -142,13 +182,16 @@ function ReturnPanel({ scope, site, order }: { scope: ReturnIdentity; site: stri
         }
       }
     },
-    [identity, sdk, client, medusaUrl, apiKey],
+    [identity, sdk, client, medusaUrl, apiKey, delivered],
   );
   useFocusEffect(
     React.useCallback(() => {
       void refresh();
       return () => {
         generation.current++;
+        accepted.current = null;
+        setProof(undefined);
+        setAgree(false);
         working.current = false;
         reviewed.current = null;
         setPreview(undefined);
@@ -177,6 +220,41 @@ function ReturnPanel({ scope, site, order }: { scope: ReturnIdentity; site: stri
         {busy && <Text>Checking return record…</Text>}
         {error && (
           <Text accessibilityLiveRegion="polite">Return not verified. Refresh the record before continuing.</Text>
+        )}
+        {proof && (
+          <>
+            <Text accessibilityLiveRegion="polite">
+              Delivery recorded in Medusa. The register still needs verification.
+            </Text>
+            <Text>
+              {site} · {count} unit(s) · {ils(proof.amount)} · {new Date(proof.delivered).toLocaleString()}
+            </Text>
+            <Text selectable>Fulfillment {proof.fulfillment}</Text>
+            {agree ? (
+              <>
+                <Text>Match the existing handover without another delivery, payment or stock change?</Text>
+                <Button onPress={() => void refresh(undefined, proof)}>Confirm handover match</Button>
+                <Button
+                  variant="outline"
+                  onPress={() => {
+                    accepted.current = null;
+                    setAgree(false);
+                  }}
+                >
+                  Back
+                </Button>
+              </>
+            ) : (
+              <Button
+                onPress={() => {
+                  accepted.current = proof;
+                  setAgree(true);
+                }}
+              >
+                Review recorded handover
+              </Button>
+            )}
+          </>
         )}
         {book && (
           <>
@@ -248,7 +326,7 @@ function ReturnPanel({ scope, site, order }: { scope: ReturnIdentity; site: stri
               ))}
           </>
         )}
-        {!busy && !preview && (
+        {!busy && !preview && !agree && (
           <Button variant="outline" onPress={() => void refresh()}>
             Refresh stock return
           </Button>
