@@ -1,12 +1,13 @@
 import { useAuthenticated, useMedusaSdk } from '@/contexts/auth';
 import { useSettings } from '@/contexts/settings';
-import { preparePickupItems, submitPickup } from '@/utils/fulfillment/pickup';
+import { PickupConfirmation, submitPickup, verifyPickup } from '@/utils/fulfillment/pickup';
 import { settingsStorage } from '@/utils/storage';
 import { showErrorToast } from '@/utils/errors';
 import { reconciliationOrderStatusQuery } from '@/utils/payment/order-completion-query';
 import { paymentService } from '@/utils/payment/PaymentService';
 import { OriginalCharge, voidOriginalCharge } from '@/utils/payment/order-void';
-import { AdminOrder, AdminOrderFilters, AdminOrderListResponse } from '@medusajs/types';
+import { useEffect, useRef } from 'react';
+import { AdminOrderFilters, AdminOrderListResponse } from '@medusajs/types';
 import {
   DefaultError,
   InfiniteData,
@@ -23,9 +24,11 @@ const PER_PAGE = 20;
 export const useReconciliationOrderStatus = (orderId?: string) => {
   const sdk = useMedusaSdk();
   const { medusaUrl, user } = useAuthenticated();
-  return useQuery(reconciliationOrderStatusQuery(orderId, medusaUrl, user.id, id =>
-    sdk.admin.order.retrieve(id, { fields: 'id,status,payment_status' }),
-  ));
+  return useQuery(
+    reconciliationOrderStatusQuery(orderId, medusaUrl, user.id, (id) =>
+      sdk.admin.order.retrieve(id, { fields: 'id,status,payment_status' }),
+    ),
+  );
 };
 
 export const useOrders = (
@@ -74,7 +77,7 @@ export const useOrder = (orderId: string) => {
     queryFn: async () => {
       return sdk.admin.order.retrieve(orderId, {
         fields:
-          '+currency_code,+fulfillment_status,+tax_total,+discount_total,+subtotal,+total,+items.variant.options.*,+items.variant.options.option.*,+items.variant.inventory_quantity,+customer.*,+metadata,+summary,+credit_lines.*,+payment_status,+payment_collections.*,+payment_collections.payments.*,+fulfillments.*,+fulfillments.items.*',
+          '+customer_id,+items.detail.*,+items.variant_id,+currency_code,+fulfillment_status,+tax_total,+discount_total,+subtotal,+total,+items.variant.options.*,+items.variant.options.option.*,+items.variant.inventory_quantity,+customer.*,+metadata,+summary,+credit_lines.*,+payment_status,+payment_collections.*,+payment_collections.payments.*,+fulfillments.*,+fulfillments.items.*',
       });
     },
     enabled: !!orderId,
@@ -114,7 +117,7 @@ export const useVoidOrderPayment = () => {
 };
 
 export type FulfillOrderInput = {
-  order: AdminOrder;
+  confirmation: PickupConfirmation;
   confirmedLocationId: string | undefined;
 };
 
@@ -125,22 +128,36 @@ export const useFulfillOrder = (
   const sdk = useMedusaSdk();
   const queryClient = useQueryClient();
   const settings = useSettings();
+  const { user, medusaUrl } = useAuthenticated();
+  const register = useRef<{ clerk: string; server: string } | null>(null);
+  useEffect(() => {
+    register.current = { clerk: user.id, server: medusaUrl };
+    return () => {
+      register.current = null;
+    };
+  }, [user.id, medusaUrl]);
 
   return useMutation({
     mutationKey: ['orders', 'fulfill'],
-    mutationFn: ({ order: cachedOrder, confirmedLocationId }: FulfillOrderInput) =>
+    mutationFn: ({ confirmation, confirmedLocationId }: FulfillOrderInput) =>
       submitPickup({
-        orderId: cachedOrder.id,
+        orderId: confirmation.id,
         confirmedLocationId,
         currentLocationId: settings.data?.stock_location?.id,
-        readLocation: async () => (await settingsStorage.load()).stock_location_id,
+        readLocation: async () => {
+          const settings = await settingsStorage.load();
+          // The screen may have unmounted or changed operator during the request.
+          if (register.current?.clerk !== confirmation.clerk || register.current.server !== confirmation.server) {
+            throw new Error('Register changed. Check the order before pickup.');
+          }
+          return settings.stock_location_id;
+        },
         prepare: async () => {
-          // Conversion changes line IDs. Always use the current order and quantities.
-          const { order } = await sdk.admin.order.retrieve(cachedOrder.id, {
-            fields: '+items.*,+items.detail.*,+metadata',
+          // Recheck the lines the cashier saw when opening the confirmation.
+          const { order } = await sdk.admin.order.retrieve(confirmation.id, {
+            fields: '+customer_id,+currency_code,+payment_status,+items.*,+items.detail.*,+metadata',
           });
-          if (order.id !== cachedOrder.id) throw new Error('Order changed. Check the order before pickup.');
-          const { items, acknowledge } = preparePickupItems(order.id, order.items ?? []);
+          const { items, acknowledge } = verifyPickup(confirmation, order, user.id, medusaUrl);
 
           const shippingOptionId = order.metadata?.pos_shipping_option_id;
           return async (locationId: string) => {
@@ -158,8 +175,9 @@ export const useFulfillOrder = (
       }),
     ...options,
     retry: false,
+    networkMode: 'always',
     onSuccess: async (data, variables, context) => {
-      await queryClient.invalidateQueries({ queryKey: ['orders', 'order', variables.order.id] });
+      await queryClient.invalidateQueries({ queryKey: ['orders', 'order', variables.confirmation.id] });
       await queryClient.invalidateQueries({ queryKey: ['orders'] });
       return options?.onSuccess?.(data, variables, context);
     },

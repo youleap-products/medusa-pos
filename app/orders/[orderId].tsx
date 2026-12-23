@@ -11,7 +11,8 @@ import { FulfillmentStatus, OrderStatus, PaymentStatus } from '@/components/ui/O
 import { Text } from '@/components/ui/Text';
 import { useSettings } from '@/contexts/settings';
 import { needsVoidReview, originalCharge, OriginalCharge } from '@/utils/payment/order-void';
-import { PickupUnconfirmedError } from '@/utils/fulfillment/pickup';
+import { useAuthenticated } from '@/contexts/auth';
+import { PickupConfirmation, PickupUnconfirmedError, snapshotPickup } from '@/utils/fulfillment/pickup';
 import { AdminOrder, AdminOrderLineItem } from '@medusajs/types';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import React from 'react';
@@ -173,11 +174,14 @@ const FulfillmentSection: React.FC<{ order: AdminOrder }> = ({ order }) => {
   const [errorMessage, setErrorMessage] = React.useState('');
 
   const fulfillOrder = useFulfillOrder();
+  const { user, medusaUrl } = useAuthenticated();
+  const [confirmation, setConfirmation] = React.useState<PickupConfirmation>();
   const location = useSettings().data?.stock_location;
   const [confirmedLocationId, setConfirmedLocationId] = React.useState<string>();
   const submitting = React.useRef(false);
 
   const openConfirmation = () => {
+    setConfirmation(snapshotPickup(order, user.id, medusaUrl));
     setConfirmedLocationId(location?.id);
     setState('confirm');
   };
@@ -186,13 +190,14 @@ const FulfillmentSection: React.FC<{ order: AdminOrder }> = ({ order }) => {
     order.items?.reduce((acc, item) => acc + item.quantity - (item.detail?.fulfilled_quantity ?? 0), 0) ?? 0;
 
   if (unfulfilledQty === 0) return null;
+  const confirmedQty = confirmation?.lines.reduce((sum, item) => sum + item.quantity - (item.fulfilled ?? 0), 0);
 
   const handleConfirm = () => {
-    if (submitting.current) return;
+    if (submitting.current || !confirmation) return;
     submitting.current = true;
     setState('processing');
     fulfillOrder.mutate(
-      { order, confirmedLocationId },
+      { confirmation, confirmedLocationId },
       {
         onSuccess: () => setState('success'),
         onError: (err) => {
@@ -221,7 +226,7 @@ const FulfillmentSection: React.FC<{ order: AdminOrder }> = ({ order }) => {
         <View className="gap-4">
           <Text className="text-sm text-gray-300">
             {confirmedLocationId && confirmedLocationId === location?.id
-              ? `Confirm pickup of ${unfulfilledQty} item(s) at ${location?.name || confirmedLocationId}.`
+              ? `Confirm pickup of ${confirmedQty} item(s) at ${location?.name || confirmedLocationId}.`
               : 'Stock location missing or changed. Close this dialog and check register settings.'}
           </Text>
           <View className="flex-row gap-3">
