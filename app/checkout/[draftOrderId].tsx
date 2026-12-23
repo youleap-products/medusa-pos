@@ -1,3 +1,4 @@
+import { StagingVerification } from '@/components/hyp/StagingVerification';
 import { previewTip } from '@/utils/payment/tipPreview';
 import { confirmRemoval, finishCheckoutReceiptPrint, submitWithCashDrawer } from '@/utils/payment/safety';
 import { Alert } from 'react-native';
@@ -802,6 +803,29 @@ function LiveCheckout() {
           </Button>
           <Button className="flex-1" disabled>Pay</Button>
         </View>
+      </Layout>
+    );
+  }
+
+  // A dedicated read-only development screen. Never fall through to card or cash
+  // dispatch if a staging URL, token or draft is missing or does not match.
+  if (__DEV__ && process.env.EXPO_PUBLIC_HYP_VERIFY === 'true') {
+    const source = draftOrder.data;
+    const draft = {
+      draftId: source.id,
+      totalAgorot: orderTotalAgorot,
+      currency: 'ILS' as const,
+      customerId: source.customer_id ?? source.customer?.id ?? null,
+      lines: source.items.map(item => ({
+        id: item.id, quantity: item.quantity, unitAgorot: Math.round(item.unit_price * 100),
+      })),
+    };
+    const ready = isDraftOrder && draftCurrencyCode?.toUpperCase() === 'ILS' &&
+      !updating && !tenders.length && recovery === 'clear' && pricesReady;
+    return (
+      <Layout>
+        <StagingVerification key={JSON.stringify([draft, ready])} draft={draft} ready={!!ready} />
+        <Button variant="outline" onPress={() => router.back()}>חזרה לסל</Button>
       </Layout>
     );
   }
