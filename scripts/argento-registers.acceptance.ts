@@ -4,6 +4,37 @@ import type { AdminOrder } from '@medusajs/types';
 
 jest.mock('../utils/errors', () => ({ isNotFoundError: () => false }));
 
+// Switch only the test harness. Production still has no server-side claim.
+type Gate = {
+  seed(tenant: string, sale: string, total: number): void;
+  current(tenant: string, sale: string): { revision: number };
+  claim(input: {
+    tenant: string;
+    sale: string;
+    id: string;
+    amount: number;
+    kind: string;
+    revision: number;
+    original?: string;
+  }): boolean;
+  resolve(tenant: string, sale: string, id: string, state: string): boolean;
+  close(): void;
+};
+let gate: Gate | undefined;
+beforeEach(() => {
+  if (process.env.POS_CLAIM_LAB !== '1') return;
+  const db: Gate = require('./argento-lab/claims.cjs').ledger();
+  gate = db;
+  db.seed('test', draft.id, 100000);
+  db.seed('test', order.id, 60000);
+  expect(db.claim({ tenant: 'test', sale: order.id, id: uid, kind: 'card', amount: 60000, revision: 0 })).toBe(true);
+  expect(db.resolve('test', order.id, uid, 'approved')).toBe(true);
+});
+afterEach(() => {
+  gate?.close();
+  gate = undefined;
+});
+
 const draft = {
   id: 'test_draft',
   status: 'draft',
@@ -78,6 +109,13 @@ function boot(store: ReturnType<typeof storage>, provider: ReturnType<typeof ter
     };
   });
   const { attempts, checkout, orders, price } = modules;
+  function reserve(sale: string, kind: string, amount: number, id: string, original?: string) {
+    if (!gate) return;
+    const revision = gate.current('test', sale).revision;
+    if (!gate.claim({ tenant: 'test', sale, id, kind, amount, original, revision })) {
+      throw new checkout.OrderReconciliationRequired();
+    }
+  }
   let sequence = 0;
   const journal = attempts.attemptGuard(store, provider, () => name + ++sequence);
   const marker = {
@@ -98,15 +136,23 @@ function boot(store: ReturnType<typeof storage>, provider: ReturnType<typeof ter
         );
         if (check !== 'ready') throw new Error('Invalid fixture');
         if (method === 'cash') {
+          reserve(draft.id, 'cash', 40000, name + '-cash');
           commit(() => {
             provider.cash();
             lines = [...lines, { method, amount: 40000 }];
           });
+          gate?.resolve('test', draft.id, name + '-cash', 'approved');
           return;
         }
+        const requestId = name + (sequence + 1);
+        reserve(draft.id, 'card', 60000, requestId);
         await checkout.chargeDraftCard(
           marker,
-          () => journal.tender(draft.id, [], 60000, 'card'),
+          async () => {
+            const response = await journal.tender(draft.id, [], 60000, 'card');
+            gate?.resolve('test', draft.id, requestId, response.success && response.uid ? 'approved' : 'unknown');
+            return response;
+          },
           (result) =>
             commit(() => {
               lines = [...lines, { method, amount: 60000, caspit_uid: result.uid }];
@@ -118,7 +164,10 @@ function boot(store: ReturnType<typeof storage>, provider: ReturnType<typeof ter
       await checkout.applyTenderChange(draft.id, guard(), lines, async (commit) => {
         await checkout.voidDraftCard(
           marker,
-          () => provider.cancel(uid),
+          () => {
+            reserve(draft.id, 'void', 60000, name + '-draft-void', name + '1');
+            return provider.cancel(uid);
+          },
           () =>
             commit(() => {
               lines = lines.slice(0, 1);
@@ -131,7 +180,10 @@ function boot(store: ReturnType<typeof storage>, provider: ReturnType<typeof ter
       if (!charge) throw new Error('Invalid order');
       return orders.voidOriginalCharge(charge, {
         retrieve: async () => order,
-        voidCharge: provider.cancel,
+        voidCharge: (request) => {
+          reserve(order.id, 'void', 60000, name + '-void', request.originalUid);
+          return provider.cancel(request);
+        },
         record: provider.record,
       });
     },
