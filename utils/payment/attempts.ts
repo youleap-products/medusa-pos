@@ -42,7 +42,7 @@ export function attemptGuard(
   }
   async function probe(key: string, entries: Attempt[], entry: Attempt) {
     if (entry.uid || entry.observedUid) return;
-    const status = await provider.getStatus(entry.id);
+    const status = await provider.getStatus(entry.id, entry.amount);
     // Evidence only. No automatic settlement without verified amount and source correlation.
     if (status.success && status.uid) {
       entry.observedUid = status.uid;

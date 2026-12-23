@@ -17,6 +17,7 @@ import {
   buildCommTestXml,
   type CaspitWireConfig,
 } from './caspit-xml';
+import { readChargeObservation, validQueryReference } from './caspit-query';
 import { parseResponse } from './caspit.parser';
 import { caspitStorage } from '@/utils/storage';
 
@@ -111,11 +112,14 @@ export class CaspitAdapter implements PaymentProvider {
     }
   }
 
-  async getStatus(xfield: string): Promise<PaymentResult> {
+  async getStatus(xfield: string, expectedAgorot?: number): Promise<PaymentResult> {
     try {
       assertAndroid();
       const config = await getCaspitConfig();
-      return parseResponse(await sendWithTimeout(buildQueryXml(xfield, config)));
+      if (!validQueryReference(xfield)) return { success: false, errorCode: 'REVIEW' };
+      const request = buildQueryXml(xfield, config);
+      const reply = await sendWithTimeout(request);
+      return readChargeObservation(request, reply, expectedAgorot);
     } catch (err: any) {
       return handleError(err);
     }
