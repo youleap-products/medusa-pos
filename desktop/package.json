@@ -7,13 +7,17 @@
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
-    "test": "node --test *.test.cjs",
+    "test": "node --test *.test.cjs offline/*.test.cjs",
     "build:win": "electron-builder --win nsis --x64 --publish never",
-    "build:dir": "electron-builder --win --x64 --dir --publish never"
+    "build:dir": "electron-builder --win --x64 --dir --publish never",
+    "start:offline": "electron . --offline-demo",
+    "provision:offline-demo": "electron . --provision-offline-demo",
+    "test:offline": "node --test offline/*.test.cjs"
   },
   "devDependencies": {
     "electron": "45.8.2",
-    "electron-builder": "26.18.0"
+    "electron-builder": "26.18.0",
+    "linkedom": "0.18.12"
   },
   "build": {
     "appId": "com.youpos.hyp.desktop.demo",
@@ -27,7 +31,13 @@
     "files": [
       "main.cjs",
       "policy.cjs",
-      "package.json"
+      "package.json",
+      "offline/*.cjs",
+      "!offline/*.test.cjs",
+      "!offline/*-fixture.cjs",
+      "offline/*.html",
+      "offline/*.css",
+      "offline/*.js"
     ],
     "win": {
       "target": [
@@ -46,9 +56,15 @@
       "allowElevation": false,
       "allowToChangeInstallationDirectory": true,
       "deleteAppDataOnUninstall": false
-    }
+    },
+    "asarUnpack": [
+      "**/*.node"
+    ]
   },
   "engines": {
     "node": ">=22.12.0"
+  },
+  "optionalDependencies": {
+    "@journeyapps/sqlcipher": "6.0.0"
   }
 }

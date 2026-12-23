@@ -43,3 +43,27 @@ node --experimental-strip-types scripts/hyp/checkConcurrency.mjs
 שתי בדיקות קריסה ושבע בדיקות יומן המשמרת עברו, וכן תחרות חמישה תהליכים על אותה תביעה. בדיקות הקריסה בוצעו על קבצים זמניים סינתטיים בלבד. בדיקת קבלה לדמו הקודם נשארת 90/100; אין לספור את ההרחבה הזאת כהצפנה, אופליין מלא, אינטגרציית Workspace או הסמכת סליקה.
 
 מקורות ציבוריים לעקרונות בלבד: [PCI SSC – נתוני אימות רגישים](https://www.pcisecuritystandards.org/faqs/1533/), [Hyp – תקשורת לשב״א](https://hyp.co.il/help-terminals/shva-communication/), [SQLCipher design](https://www.zetetic.net/sqlcipher/design/), [Electron safeStorage](https://www.electronjs.org/docs/latest/api/safe-storage/). אין כאן גישה לסוד ספק או פרטי לקוח.
+
+## הרחבת PRD Offline First — מסלול מזומן סינתטי מקומי
+
+המקור המחייב להרחבה: [POS Offline First MedusaJS](https://github.com/youleap-products/product-factory/blob/main/prd/pos/PRD-pos-all-stages-v1.0.md#pos-offline-first-medusajs). הטבלה הקודמת מתארת את גרסת הדמו המחוברת. כעת קיים מסלול נפרד ב־`desktop/offline`, ללא תלות בשרת בעת פתיחה/מכירה מקומית. הסנכרון נכתב כמתאם מוזרק; ביישום הדמו אין יעד רשת, API, הרשאת ספק או Workspace. אין להציג receiver סינתטי כאינטגרציה אמיתית. Medusa נותר מקור האמת המסחרי; הקמת Workspace או הרחבתו הכללית אינה כלולה ב־slice הזה על פי ה־PRD.
+
+- `db.cjs`: SQLCipher 4.14.0 ומעלה עם SQLite 3.51.3 ומעלה; `WAL`, `synchronous=FULL`, `foreign_keys=ON`, `temp_store=MEMORY`. מפתח אקראי פר התקנה, עטוף דרך שירות מערכת הפעלה; סירוב ל־basic_text, ל־DB חסר/פגום/מפתח שגוי, ולקובצי צד בלתי תקינים. גיבוי maintenance מוצפן בנפרד, עם פתיחה לאימות. אין נתיב גיבויים אוטומטי, recovery escrow או rotation.
+- `engine.cjs`: סכומים באגורות, מחיר בגרסה, מלאי quota, תוקף snapshot/grant/policy, ניסיון מזומן durable לפני אישור ומניעת שינויים בעת בירור, אטומיות עסקה/יומן/תשלום/מסמך סינתטי/מלאי/outbox. אין ביטול אוטומטי לניסיון שהוכן; אם לא התקבל כסף נדרש הליך בירור מנהל שעוד לא מומש.
+- `launch.cjs`, `index.html`, `ipc.cjs`: מסך קופאי מקומי, הרשאות renderer מצומצמות ומקור IPC מאומת. תהליך הדמו מבוסס grant מקומי סינתטי, לא אסימון או PIN מאומת של אדם אמיתי. אין מנגנון הרשאה חתום, סליקה, מסמך פיסקלי או חיבור לציוד.
+- `sync.cjs`: תור לפי sequence, אימות ACK וזהות תופעות, retry מוגבל והשהיה בכשל הרשאה, אירוע חריג לבירור, שימור מחיר היסטורי, העלאה לפני משיכת snapshot כדי להתאושש מ־ACK אבוד. היעד בבדיקות בלבד הוא receiver מקומי סינתטי, לא Medusa. אין ניסיון חוזר לחיוב או הפקת מסמך דרך התור.
+- `@journeyapps/sqlcipher@6.0.0` פועל בסביבת הבדיקה (Linux, גם דרך Node של Electron), אך אינו מספק binding נתמך ל־Windows. זהו **חסם הפצה אמיתי**. אין לפרסם גרסת אופליין Windows עד שנבחר ונבדק binding מורשה ומאובטח, כולל DPAPI/ACL וגיבוי/שחזור. גרסת הדמו המחוברת נשארת ללא שינוי.
+
+| תנאי PRD | ראיה חלקית מקומית | מה חסר לתנאי מלא |
+|---|---|---|
+| POS-OFF-01 | מסך DOM+IPC+SQLCipher, מזומן, משמרת, התחלה מחדש, תוקף 30 יום סינתטי | Electron/Windows בפועל, ניתוק WAN/DNS, מדפסת, soak אמיתי |
+| POS-OFF-02 | עסקת 500 ₪, מחיר חדש 270 ₪, ACK אבוד, replay לאחר איתחול ה־DB וה־receiver; פעם אחת הזמנה/תשלום/מסמך/2 יחידות | Medusa אמיתי, אובדן תשובה בכל שלב ו־dependent events |
+| POS-OFF-03 | SIGKILL לפני/אחרי commit, rollback, שחזור ניסיון וסל, בדיקת renderer reload | ניתוק חשמל פיזי, דיסק, מדפסת, restart של worker על התקן |
+| POS-OFF-04 | כרטיס ופיצול חסומים במצב העצמאי | אישור מסוף ובירור עסקה מעורבת/לא ודאית, ספק ונתיב מסמכים |
+| POS-OFF-05 | מלאי quota, גרסת מחיר, תוקף, rollback לשעון, cursor ושחזור snapshot, חסימת מעבר קופאי בעת עסקה | הקצאה אמיתית לשתי קופות, מבצע/קופון, אישור מדיניות מלאי |
+| POS-OFF-06 | canary לא קריא ב־DB/WAL/SHM וגיבוי; מפתח שגוי ונתיב צד פגום חוסמים | DPAPI/Keychain לא מדומים, rotation, fencing והוכחת recovery/tenant מלאה |
+| POS-OFF-07 | retry/backoff, quarantine, persistent outbox | 10,000 אירועים, full disk/upgrade/rollback, מסלול מנהל לפתרון חריג |
+| POS-OFF-08 | לא נמדד | p95 על חומרת יעד ו־100,000 וריאנטים |
+| POS-OFF-09 | בדיקות הדמו הקודם לא הוחלפו | ייבוא Medusa במחיר המאושר, התאמה מקצה לקצה על היעד, Android/Browser/OS/ציוד |
+
+**אף שורת POS-OFF אינה מסומנת כקבלה מלאה.** אין ספקים אמיתיים, אין סביבה חדשה, אין שינוי בסביבת לקוח ואין סליקה או מסמך אמיתי. מדד 90/100 הקודם אינו משתנה ואינו ציון לסעיף החדש. השלב הבא: חוזה יבוא Medusa להזמנה עם תשלום סינתטי שכבר בוצע (לא תמחור מחדש), אימות פלטפורמת Windows, ולאחר החלטת מקור אמת והקצאה נתיב שיקוף ל־Workspace ייעודי.

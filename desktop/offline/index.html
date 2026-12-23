@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; img-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>You POS · קופת דמו עצמאית</title>
+  <link rel="stylesheet" href="./ui.css">
+  <script defer src="./ui.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brandmark" aria-hidden="true">Y</span>
+      <div><h1>You POS <span class="badge">דמו בלבד</span></h1><p>קופה עצמאית · HYP</p></div>
+    </div>
+    <div class="device" id="device">טוען קופה…</div>
+  </header>
+  <main>
+    <section class="status-strip" aria-label="מצב הקופה">
+      <div><span class="eyebrow">חיבור</span><strong id="network">מקומי</strong><small id="medusa">סנכרון אינו מאומת</small></div>
+      <div><span class="eyebrow">סנכרון</span><strong id="pending">—</strong><small id="last-sync">סנכרון אחרון: —</small><small id="oldest">ממתין מאז: —</small></div>
+      <div><span class="eyebrow">תשלום</span><strong id="payment-state">מזומן מדומה בלבד</strong><small>אשראי ושב״א לא מופעלים</small></div>
+      <button type="button" class="quiet" id="refresh">רענון מצב</button>
+    </section>
+    <div role="status" aria-live="polite" class="feedback" id="feedback">טוען את המסד המקומי…</div>
+    <section id="locked" class="surface lock" hidden>
+      <h2>התחברות לקופת הדמו</h2>
+      <p>הקופה שומרת את הנתונים הסינתטיים במכשיר. אין להזין כרטיס או פרטים אמיתיים.</p>
+      <button type="button" id="unlock">כניסת קופאי דמו</button>
+    </section>
+    <section id="register" hidden>
+      <div class="register-grid">
+        <div class="surface catalog">
+          <div class="panel-heading"><div><h2>קטלוג מקומי</h2><p id="catalog-version">גרסת מחירים: —</p></div></div>
+          <form id="scan-form" class="line-form">
+            <label for="barcode">סריקת ברקוד</label>
+            <div class="input-row"><input id="barcode" autocomplete="off" spellcheck="false" maxlength="128" inputmode="text" placeholder="הקלידו קוד דמו ולחצו Enter"><button type="submit" id="scan">הוספה</button></div>
+          </form>
+          <div id="variants" class="variants" aria-label="פריטי דמו"></div>
+          <p class="caption" id="catalog-help">החיפוש והמחירים נקבעים על ידי המנוע המקומי.</p>
+        </div>
+        <div class="surface sale">
+          <div class="panel-heading"><div><h2>סל מכירה</h2><p id="cart-status">לא פתוחה משמרת</p></div><strong class="minor" id="item-count">0 פריטים</strong></div>
+          <div id="lines" class="lines"></div>
+          <div class="total"><span>לתשלום</span><strong id="total">0.00 ₪</strong></div>
+          <form class="line-form" id="cash-form">
+            <label for="cash" id="cash-label">סכום מזומן למסירה (₪) · הדמיה</label>
+            <div class="input-row"><input id="cash" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00" maxlength="14"><button type="button" class="quiet" id="exact-cash">סכום מדויק</button></div>
+            <div id="pending-cash" class="pending-cash" hidden>
+              <strong>תשלום בבירור · ניסיון קיים</strong>
+              <p id="pending-note">יש לאמת את מסירת המזומן לפי הניסיון המקורי. אין לקבל מזומן שוב.</p>
+              <label class="confirmation"><input id="confirm-cash" type="checkbox"> אישרתי שהמזומן המדומה התקבל פעם אחת בלבד.</label>
+            </div>
+            <button type="submit" id="commit" class="commit">הכנת תשלום מזומן</button>
+          </form>
+          <div class="card-disabled" aria-label="אשראי חסום">תשלום באשראי אינו זמין בדמו זה</div>
+        </div>
+      </div>
+      <section class="surface shift">
+        <div class="panel-heading"><div><h2>משמרת</h2><p id="shift-state">טרם נפתחה משמרת</p></div></div>
+        <div class="shift-metrics">
+          <div><span>פתיחה</span><strong id="opening-value">—</strong></div>
+          <div><span>מכירות מזומן</span><strong id="sales-value">—</strong></div>
+          <div><span>מגירה צפויה</span><strong id="expected-value">—</strong></div>
+          <div><span>הפרש בספירה</span><strong id="variance-value">—</strong></div>
+        </div>
+        <form id="open-form" class="line-form"><label for="opening">מזומן לפתיחת משמרת (₪)</label><div class="input-row"><input id="opening" type="text" inputmode="decimal" value="0.00" autocomplete="off" maxlength="14"><button type="submit" id="open-shift">פתיחת משמרת</button></div></form>
+        <form id="close-form" class="line-form" hidden><label for="counted">מזומן שנספר בסגירה (₪)</label><div class="input-row"><input id="counted" type="text" inputmode="decimal" autocomplete="off" maxlength="14" placeholder="0.00"><button type="submit" id="close-shift">סגירת משמרת מקומית</button></div><p class="caption">סגירה מקומית סינתטית בלבד — לא דוח Z רשמי. עסקאות ממתינות נשארות ביומן.</p></form>
+      </section>
+      <section class="surface receipt" id="receipt" hidden>
+        <div class="panel-heading"><div><h2>מכירה אחרונה</h2><p id="receipt-status">נשמר בקופה</p></div><strong id="receipt-total"></strong></div>
+        <div class="receipt-grid"><div><span>אסמכתה מקומית</span><strong id="receipt-id" dir="ltr"></strong></div><div><span>מסמך דמו</span><strong id="document-id" dir="ltr"></strong></div><div><span>התקבל</span><strong id="received"></strong></div><div><span>עודף</span><strong id="change"></strong></div></div>
+        <p class="caption">מסמך סינתטי בלבד — אינו מסמך חשבונאי. אין להפיק או להדפיס מסמך אמיתי.</p>
+      </section>
+    </section>
+  </main>
+  <footer>נתונים סינתטיים בלבד · ללא חיוב, זיכוי, מסמך או חיבור ספק אמיתי</footer>
+</body>
+</html>

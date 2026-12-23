@@ -1,6 +1,6 @@
 'use strict';
 
-const {app, BrowserWindow, dialog, session, Menu} = require('electron');
+const {app, BrowserWindow, dialog, session, Menu, ipcMain, safeStorage} = require('electron');
 const {HOME, allowRequest, allowResponse} = require('./policy.cjs');
 
 let window;
@@ -89,9 +89,16 @@ if (!app.requestSingleInstanceLock()) {
   app.on('window-all-closed', () => app.quit());
   app.whenReady().then(() => {
     Menu.setApplicationMenu(null);
-    return openRegister();
+    // Preserve the existing connected demo. Offline enrollment or boot is an
+    // explicit development mode; it never falls back to plain SQLite or the web.
+    const provision=Boolean(app.commandLine?.hasSwitch('provision-offline-demo'));
+    const offline=provision||Boolean(app.commandLine?.hasSwitch('offline-demo'));
+    if (!offline) return openRegister();
+    const {openOfflineDemo}=require('./offline/launch.cjs');
+    return openOfflineDemo({app,BrowserWindow,session,ipcMain,safeStorage,provision})
+      .then(win=>{window=win;});
   }).catch(() => {
-    dialog.showErrorBox('You POS HYP', 'לא ניתן להפעיל את קופת הדמו.');
+    dialog.showErrorBox('You POS HYP', 'לא ניתן להפעיל את קופת הדמו. אם נבחר מצב אופליין יש לבדוק רישום עמדה, הצפנה וזמינות המסד. לא נוצר תחליף למסד קיים.');
     app.quit();
   });
 }
