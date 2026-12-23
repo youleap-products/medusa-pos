@@ -35,9 +35,17 @@ export interface ReceiptData {
 }
 
 /** A buffer commit may have reached the printer even when the bridge throws. */
-export class PrintStatusUnknownError extends Error {
+export class HardwareStatusUnknownError extends Error {}
+
+export class PrintStatusUnknownError extends HardwareStatusUnknownError {
   constructor() {
     super('Print status unknown. Check the paper before retrying.');
+  }
+}
+
+export class DrawerStatusUnknownError extends HardwareStatusUnknownError {
+  constructor() {
+    super('Drawer status unknown. Check the drawer before retrying.');
   }
 }
 
@@ -48,7 +56,7 @@ export interface Printer {
 
 export interface CashDrawer {
   /** Fire the drawer solenoid. Resolves once the pulse is sent (not when fully open). */
-  open(): Promise<void>;
+  open(canDispatch?: () => boolean): Promise<void>;
   /** Optional — true = open, false = closed. Undefined when the device can't report. */
   getStatus?(): Promise<boolean>;
 }

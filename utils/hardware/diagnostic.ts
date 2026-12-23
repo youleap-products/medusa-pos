@@ -1,4 +1,4 @@
-import { PrintStatusUnknownError } from './types';
+import { HardwareStatusUnknownError } from './types';
 
 export type DiagnosticResult = {
   status: 'idle' | 'running' | 'ok' | 'failed' | 'unknown';
@@ -27,7 +27,7 @@ export function createHardwareDiagnostic(test: () => Promise<void>, update: (res
     } catch (error) {
       if (pending === attempt) {
         update({
-          status: error instanceof PrintStatusUnknownError ? 'unknown' : 'failed',
+          status: error instanceof HardwareStatusUnknownError ? 'unknown' : 'failed',
           errorMessage: error instanceof Error ? error.message : 'Unknown error',
         });
       }

@@ -1,4 +1,4 @@
-import type { CashDrawer } from '../../types';
+import { DrawerStatusUnknownError, type CashDrawer } from '../../types';
 import { getSunmiService } from './sunmi-service';
 
 /**
@@ -30,18 +30,45 @@ import { getSunmiService } from './sunmi-service';
  */
 
 const ESC_P_PIN2_MAX_PULSE_BASE64 = 'G3AA//8=';
+const SERVICE_CHECK_MS = 3000;
+
+// hasPrinter checks the native service binding, not the latch or drawer cable.
+// Only race the read. A late result must never dispatch a pulse.
+async function readyService() {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const service = getSunmiService();
+    if (typeof service?.printerInit === 'function' && typeof service.sendRAWData === 'function') {
+      const ready = await Promise.race([
+        service.hasPrinter(),
+        new Promise<boolean>((resolve) => {
+          timer = setTimeout(() => resolve(false), SERVICE_CHECK_MS);
+        }),
+      ]);
+      if (ready === true) return service;
+    }
+  } catch {
+    // Native messages can include device details. Use a fixed diagnostic.
+  } finally {
+    clearTimeout(timer);
+  }
+  throw new Error('The Sunmi cash drawer service is unavailable.');
+}
 
 export class SunmiCashDrawer implements CashDrawer {
-  async open(): Promise<void> {
-    const service = getSunmiService();
-    console.log('[SunmiCashDrawer] open called, service=', !!service);
-    if (!service) return;
+  async open(canDispatch?: () => boolean): Promise<void> {
+    const service = await readyService();
+    if (canDispatch && !canDispatch()) throw new Error('Drawer request cancelled.');
     try {
       service.printerInit();
+    } catch {
+      throw new Error('Could not initialize the cash drawer.');
+    }
+    try {
+      // Both native commands return void. A successful dispatch is not evidence of opening.
       service.sendRAWData(ESC_P_PIN2_MAX_PULSE_BASE64);
-      console.log('[SunmiCashDrawer] ESC/POS pulse sent');
-    } catch (e) {
-      console.warn('[SunmiCashDrawer] open failed:', e);
+    } catch {
+      throw new DrawerStatusUnknownError();
     }
   }
 

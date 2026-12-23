@@ -678,7 +678,7 @@ function LiveCheckout() {
       ),
       tenders,
       () => checkoutFocus.current === focus,
-      () => hardwareService.openCashDrawer(),
+      () => hardwareService.openCashDrawer(() => checkoutFocus.current === focus),
     );
     if (result === 'skipped' || checkoutFocus.current !== focus) return;
     if (result === 'drawer-unconfirmed') {

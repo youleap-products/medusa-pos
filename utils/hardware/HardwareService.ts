@@ -26,6 +26,7 @@ class HardwareService {
   private printer: Printer;
   private cashDrawer: CashDrawer;
   private pendingPrinterTest?: Promise<void>;
+  private pendingDrawerTest?: Promise<void>;
 
   constructor() {
     const key = resolveProviderKey();
@@ -47,11 +48,9 @@ class HardwareService {
     }
   }
 
-  openCashDrawer(): Promise<void> {
-    const enabled = isHardwareEnabled('cashDrawer');
-    console.log('[HardwareService] openCashDrawer called, enabled=', enabled);
-    if (!enabled) return Promise.resolve();
-    return this.cashDrawer.open();
+  openCashDrawer(isCurrent: () => boolean = () => true): Promise<void> {
+    if (!isHardwareEnabled('cashDrawer')) return Promise.resolve();
+    return this.cashDrawer.open(() => isCurrent() && isHardwareEnabled('cashDrawer'));
   }
 
   getCashDrawerStatus(): Promise<boolean> | undefined {
@@ -65,7 +64,11 @@ class HardwareService {
    * when the feature is currently disabled.
    */
   testCashDrawer(): Promise<void> {
-    return this.cashDrawer.open();
+    if (this.pendingDrawerTest) return this.pendingDrawerTest;
+    this.pendingDrawerTest = this.cashDrawer.open().finally(() => {
+      this.pendingDrawerTest = undefined;
+    });
+    return this.pendingDrawerTest;
   }
 
   /**
