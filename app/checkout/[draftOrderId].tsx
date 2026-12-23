@@ -34,7 +34,11 @@ import { Dialog } from '@/components/ui/Dialog';
 import { Layout } from '@/components/ui/Layout';
 import { Text } from '@/components/ui/Text';
 import { useSettings } from '@/contexts/settings';
-import { useMedusaSdk } from '@/contexts/auth';
+import { useAuthenticated, useMedusaSdk } from '@/contexts/auth';
+import { uuid } from 'expo-modules-core';
+import { simulatedTerminal } from '@/utils/payment/terminal-setup';
+import { allowDemoDelivery } from '@/utils/fulfillment/demo-delivery';
+import { requestDemoClaim } from '@/utils/payment/demo-claim';
 import {
   applyTenderChange,
   chargeDraftCard,
@@ -387,6 +391,10 @@ function LiveCheckout() {
   const { draftOrderId } = useLocalSearchParams<{ draftOrderId: string }>();
   const settings = useSettings();
   const sdk = useMedusaSdk();
+  const { medusaUrl } = useAuthenticated();
+  const localLab = allowDemoDelivery(simulatedTerminal, process.env.EXPO_PUBLIC_POS_PICKUP_LAB, medusaUrl);
+  const demoSession = React.useMemo(() => localLab && draftOrderId ? uuid.v4() : undefined, [localLab, draftOrderId]);
+  const [claimBlocked, setClaimBlocked] = React.useState(false);
   const draftOrder = useDraftOrderOrOrder(draftOrderId);
   const currentDraftOrder = useCurrentDraftOrder();
   const completeOrder = useCompleteDraftOrder(draftOrderId);
@@ -518,6 +526,18 @@ function LiveCheckout() {
     Alert.alert('Payment status unknown', 'Check the terminal and reconcile before any further payment. Do not retry.');
   };
 
+  const claim = React.useCallback(async (operation: 'take' | 'remove', method: TenderMethod, amount: number) => {
+    if (!demoSession) return;
+    const granted = await requestDemoClaim(
+      body => sdk.client.fetch('/admin/orders/' + draftOrderId + '/pos-demo-claim', { method: 'POST', body }),
+      draftOrderId, demoSession, settings.data?.stock_location?.id, tenders, operation, { method, amount },
+    );
+    if (!granted) {
+      setClaimBlocked(true);
+      throw new OrderReconciliationRequired();
+    }
+  }, [demoSession, draftOrderId, sdk, settings.data?.stock_location?.id, tenders]);
+
   const handleAddTender = React.useCallback(async () => {
     const focus = checkoutFocus.current;
     if (!draftOrderId || !focus) return;
@@ -552,6 +572,10 @@ function LiveCheckout() {
           return;
         }
 
+        if (demoSession) {
+          await claim('take', selectedMethod, amount);
+          if (checkoutFocus.current !== focus) throw new OrderReconciliationRequired();
+        }
         if (!tenders.length) setFirstTenderCart(cart);
         if (selectedMethod === 'cash') {
           commit(() => addTender({ method: 'cash', amount, currencyCode: draftCurrencyCode }));
@@ -606,7 +630,7 @@ function LiveCheckout() {
       setAddState(state => state === 'verifying' ? 'idle' : state);
       charging.current = false;
     }
-  }, [draftOrderId, cart, pricesReady, draftOrder.refetch, currentDraftOrder.refetch, sdk, orderTotalAgorot, draftCurrencyCode, addTenderCurrencyError, requestedAmount, remaining, selectedMethod, addTender, completingDraft, checkoutSubmitter, tenders, refreshPendingCompletion]);
+  }, [claim, demoSession, draftOrderId, cart, pricesReady, draftOrder.refetch, currentDraftOrder.refetch, sdk, orderTotalAgorot, draftCurrencyCode, addTenderCurrencyError, requestedAmount, remaining, selectedMethod, addTender, completingDraft, checkoutSubmitter, tenders, refreshPendingCompletion]);
 
   const handleRemoveTender = React.useCallback(
     async (tender: Tender) => {
@@ -619,6 +643,10 @@ function LiveCheckout() {
         const recoveryMarker = orderCompletionStorage(draftOrderId);
         await applyTenderChange(draftOrderId, cardJournal.guardMarker(draftOrderId, recoveryMarker, tenders), tenders, async (commit) => {
           if (checkoutFocus.current !== focus) return;
+          if (demoSession) {
+            await claim('remove', tender.method, tender.amount);
+            if (checkoutFocus.current !== focus) throw new OrderReconciliationRequired();
+          }
           if (tender.method === 'cash') {
             commit(() => removeTender(tender.id));
             return;
@@ -658,7 +686,7 @@ function LiveCheckout() {
         removing.current = false;
       }
     },
-    [draftOrderId, tenders, removeTender, checkoutSubmitter, completingDraft, refreshPendingCompletion],
+    [claim, demoSession, draftOrderId, tenders, removeTender, checkoutSubmitter, completingDraft, refreshPendingCompletion],
   );
 
   const dismissAddFailure = React.useCallback(() => {
@@ -673,7 +701,7 @@ function LiveCheckout() {
     const tenderPayload = tenders.map(({ id: _id, ...rest }) => rest);
     const result = await submitWithCashDrawer(
       () => checkoutSubmitter.submit(
-        () => completeOrder.mutateAsync({ cart, tenders: tenderPayload, shippingOptionId }),
+        () => completeOrder.mutateAsync({ cart, tenders: tenderPayload, shippingOptionId, demoSession }),
         tenders,
       ),
       tenders,
@@ -688,7 +716,7 @@ function LiveCheckout() {
     setReceiptPrintState('printing');
     await finishCheckoutReceiptPrint(() => hardwareService.printReceipt(buildReceiptData(tenders)))
       .then(setReceiptPrintState);
-  }, [pricesReady, cart, isSettled, tenderCurrencyError, tenders, shippingOptionId, checkoutSubmitter, completeOrder, buildReceiptData]);
+  }, [demoSession, pricesReady, cart, isSettled, tenderCurrencyError, tenders, shippingOptionId, checkoutSubmitter, completeOrder, buildReceiptData]);
 
   const renderItem = React.useCallback<ListRenderItem<AdminOrderLineItem>>(
     ({ item }) => <DraftOrderItem item={item} currency={currencyCode} updating={updating} />,
@@ -1013,6 +1041,11 @@ function LiveCheckout() {
                 </>
               )}
 
+              {claimBlocked && (
+                <Text accessibilityLiveRegion="polite" className="mt-2 text-red-600">
+                  Payment blocked. Check this sale with the other register before continuing.
+                </Text>
+              )}
               {/* CTA: Add tender (while settling) → Complete sale (once settled) */}
               {isSettled && tenderCurrencyError ? <Text className="mt-2 text-error-500">{tenderCurrencyError}</Text> : null}
               <View className="mt-4 flex-row gap-3">
@@ -1028,7 +1061,7 @@ function LiveCheckout() {
                   <Button
                     className="flex-1"
                     onPress={handleCompleteSale}
-                    disabled={!isDraftOrder || !pricesReady || completeOrder.isPending || !!tenderCurrencyError}
+                    disabled={claimBlocked || !isDraftOrder || !pricesReady || completeOrder.isPending || !!tenderCurrencyError}
                     isPending={completeOrder.isPending}
                   >
                     Complete sale
@@ -1037,7 +1070,7 @@ function LiveCheckout() {
                   <Button
                     className="flex-1"
                     onPress={handleAddTender}
-                    disabled={!isDraftOrder || !pricesReady || completeOrder.isPending || !!addTenderCurrencyError || requestedAmount <= 0}
+                    disabled={claimBlocked || !isDraftOrder || !pricesReady || completeOrder.isPending || !!addTenderCurrencyError || requestedAmount <= 0}
                   >
                     Add {selectedMethod === 'cash' ? 'cash' : 'card'}
                   </Button>

@@ -574,6 +574,7 @@ export interface CompleteDraftOrderTender {
 }
 
 export type CompleteDraftOrderInput = {
+  demoSession?: string;
   cart: TenderCart;
   /**
    * Tenders that settle the order. Empty array is rejected — every completion
@@ -612,7 +613,7 @@ export const useCompleteDraftOrder = (
 
   return useMutation({
     mutationKey: completeDraftOrderKey(draftOrderId),
-    mutationFn: async ({ tenders, shippingOptionId, cart }: CompleteDraftOrderInput) => {
+    mutationFn: async ({ tenders, shippingOptionId, cart, demoSession }: CompleteDraftOrderInput) => {
       if (!draftOrderId) {
         throw new Error('Draft order ID is required to complete the order');
       }
@@ -700,7 +701,7 @@ export const useCompleteDraftOrder = (
           await recordPayments(() =>
             sdk.client.fetch(`/admin/orders/${orderId}/pos-payments`, {
               method: 'POST',
-              body: { tenders: tenders.map(({ currencyCode: _currency, ...tender }) => tender) },
+              body: { ...(demoSession ? { session: demoSession } : {}), tenders: tenders.map(({ currencyCode: _currency, ...tender }) => tender) },
             }),
           );
           await acknowledgeTenderPosting();
