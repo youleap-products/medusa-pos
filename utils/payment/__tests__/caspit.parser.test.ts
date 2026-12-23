@@ -143,3 +143,28 @@ describe('parseResponse — null/empty/malformed', () => {
     expect(parseResponse(badXml).errorCode).toBe('PARSE_ERROR');
   });
 });
+
+test.each(['ResultCode', 'Status', 'AshStatus', 'Uid'])('rejects conflicting %s fields without claiming a decline', (field) => {
+  const extra = `<${field}>5</${field}>`;
+  for (const xml of [APPROVED.replace('<Response>', '<Response>' + extra), APPROVED.replace('</Response>', extra + '</Response>')]) {
+    const result = parseResponse(xml);
+    expect(result.success).toBe(false);
+    expect(result.errorCategory).toBeUndefined();
+    expect(result.uid).toBeUndefined();
+  }
+});
+
+describe('flat terminal response boundaries', () => {
+  it.each([
+    ['comment', '<!--' + APPROVED + '-->'],
+    ['CDATA', '<Response><![CDATA[' + APPROVED + ']]></Response>'],
+    ['longer opening tag', APPROVED.replace('<Status>', '<StatusText>')],
+    ['self-closing status with trailing text', APPROVED.replace('<Status>', '<Status/>')],
+  ])('does not authorize from %s', (_, xml) => {
+    expect(parseResponse(xml).success).toBe(false);
+  });
+
+  it('accepts a status field with an attribute', () => {
+    expect(parseResponse(APPROVED.replace('<Status>', '<Status id="1">')).success).toBe(true);
+  });
+});
