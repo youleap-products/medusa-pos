@@ -101,3 +101,89 @@ if (!isMainThread) {
     db.close();
   });
 }
+
+if (isMainThread) {
+  test('draft and order in two OS processes share one claim through posting failure, reboot and late approval', async () => {
+    const { fork } = require('node:child_process');
+    const dir = mkdtempSync(join(__dirname, 'aliases-'));
+    const file = join(dir, 'test.db');
+    let db = ledger(file);
+    const tenant = 'store',
+      branch = 'north',
+      sale = 'sale-1';
+    db.seed(tenant, sale, 100000);
+    db.link(tenant, branch, 'draft-1', sale);
+    db.link(tenant, branch, 'order-1', sale);
+    assert.equal(db.find(tenant, 'south', 'order-1'), undefined);
+    const cash = { tenant, sale, kind: 'cash', id: 'cash', amount: 40000, revision: 0 };
+    assert.equal(db.claim(cash), true);
+    assert.equal(db.resolve(tenant, sale, 'cash', 'approved'), true);
+    db.close();
+    const children = ['draft-1', 'order-1'].map((ref) => {
+      const proc = fork(join(__dirname, 'register.cjs'), [file], { execArgv: [], timeout: 10000 });
+      return { ref, proc };
+    });
+    let ready = 0;
+    const attempts = await Promise.all(
+      children.map(
+        ({ proc }) =>
+          new Promise((resolve, reject) => {
+            proc.once('error', reject);
+            let response;
+            proc.on('message', (msg) => {
+              if (msg !== 'ready') {
+                response = msg;
+                return;
+              }
+              if (++ready === 2)
+                for (const child of children) {
+                  child.proc.send({
+                    tenant,
+                    branch,
+                    ref: child.ref,
+                    id: 'card-' + child.ref,
+                    kind: 'card',
+                    amount: 60000,
+                    revision: 1,
+                  });
+                }
+            });
+            proc.once('exit', (code) =>
+              code === 0 && response ? resolve(response) : reject(new Error('register failed')),
+            );
+          }),
+      ),
+    );
+    assert.notEqual(attempts[0].pid, attempts[1].pid);
+    const winners = attempts.filter((r) => r.won);
+    assert.equal(winners.length, 1);
+    const id = winners[0].id;
+    db = ledger(file);
+    try {
+      const report = { tenant, branch, ref: 'order-1', id, kind: 'card', currency: 'ILS', amount: 60000, posted: true };
+      assert.equal(db.resolve(tenant, sale, id, 'unknown'), true);
+      for (const invalid of [
+        { posted: false, httpStatus: 404 },
+        { posted: 'true' },
+        { id: 'other' },
+        { kind: 'cash' },
+        { branch: 'south' },
+        { amount: 59999 },
+        { currency: 'USD' },
+      ]) {
+        assert.equal(db.reconcile({ ...report, ...invalid }), false);
+      }
+      assert.equal(db.current(tenant, sale).paid, 40000);
+      for (const kind of ['cash', 'card'])
+        assert.equal(db.claim({ ...cash, kind, id: 'retry-' + kind, revision: 1 }), false);
+      assert.equal(db.reconcile(report), true);
+      assert.equal(db.reconcile({ ...report, ref: 'draft-1' }), true);
+      assert.equal(db.current(tenant, sale).paid, 100000);
+      assert.equal(db.current(tenant, sale).revision, 2);
+    } finally {
+      db.close();
+      unlinkSync(file);
+      rmdirSync(dir);
+    }
+  });
+}

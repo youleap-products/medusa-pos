@@ -13,6 +13,10 @@ function ledger(file = ':memory:') {
       paid INTEGER NOT NULL DEFAULT 0 CHECK(paid BETWEEN 0 AND total),
       revision INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(tenant, sale)
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS aliases (
+      tenant TEXT NOT NULL, branch TEXT NOT NULL, ref TEXT NOT NULL, sale TEXT NOT NULL,
+      PRIMARY KEY(tenant,branch,ref), FOREIGN KEY(tenant,sale) REFERENCES sales(tenant,sale)
+    ) STRICT;
     CREATE TABLE IF NOT EXISTS attempts (
       tenant TEXT NOT NULL, sale TEXT NOT NULL, id TEXT NOT NULL, original TEXT,
       kind TEXT NOT NULL CHECK(kind IN ('cash','card','void')),
@@ -46,6 +50,14 @@ function ledger(file = ':memory:') {
     attempt,
     seed(tenant, sale, total) {
       db.prepare('INSERT INTO sales(tenant,sale,total) VALUES(?,?,?)').run(tenant, sale, total);
+    },
+    // Only trusted setup or draft conversion may bind an alias. No rebinding.
+    link(tenant, branch, ref, sale) {
+      db.prepare('INSERT INTO aliases(tenant,branch,ref,sale) VALUES(?,?,?,?)').run(tenant, branch, ref, sale);
+    },
+    find(tenant, branch, ref) {
+      return db.prepare('SELECT sale FROM aliases WHERE tenant=? AND branch=? AND ref=?').get(tenant, branch, ref)
+        ?.sale;
     },
     // Commit this write BEFORE any provider call. A lost claim response stays pending.
     // No age-based unlock. Replays and other tenders are denied with no dispatch.
@@ -93,6 +105,23 @@ function ledger(file = ':memory:') {
         );
         return true;
       });
+    },
+    // Narrow synthetic fixture for a lost/404 response. Only an authenticated,
+    // matching record can clear the hold. This is not a provider response parser.
+    reconcile({ tenant, branch, ref, id, amount, kind, currency, posted }) {
+      const sale = this.find(tenant, branch, ref);
+      const a = attempt(tenant, id);
+      if (
+        !sale ||
+        !a ||
+        a.sale !== sale ||
+        a.amount !== amount ||
+        a.kind !== kind ||
+        currency !== 'ILS' ||
+        posted !== true
+      )
+        return false;
+      return this.resolve(tenant, sale, id, 'approved');
     },
     // Simulate a trusted reconciliation worker. Never accept a client assertion of settlement.
     resolve(tenant, sale, id, state) {
