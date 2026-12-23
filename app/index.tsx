@@ -1,3 +1,4 @@
+import { terminalSetupComplete, simulatedTerminal } from '@/utils/payment/terminal-setup';
 import { useAuthCtx } from '@/contexts/auth';
 import { useSettings } from '@/contexts/settings';
 import { useCaspitConfig } from '@/hooks/useCaspitConfig';
@@ -13,7 +14,7 @@ export default function RootLoadingScreen() {
 
   // caspitConfig is considered "ready" once it has either succeeded or errored —
   // an error (e.g. SecureStore unavailable) is treated the same as "not configured".
-  const caspitReady = caspitConfig.isSuccess || caspitConfig.isError;
+  const caspitReady = simulatedTerminal || caspitConfig.isSuccess || caspitConfig.isError;
   const caspitTerminalId = caspitConfig.data?.terminalId ?? null;
 
   const isSetupComplete =
@@ -22,7 +23,7 @@ export default function RootLoadingScreen() {
     !!settings.data.sales_channel &&
     !!settings.data.region &&
     !!settings.data.stock_location &&
-    !!caspitTerminalId;
+    terminalSetupComplete(caspitTerminalId);
 
   React.useEffect(() => {
     if (auth.state.status === 'unauthenticated') {

@@ -158,6 +158,33 @@ export function requireDraftOrderForCompletion<Draft extends { id?: string; stat
   return draft;
 }
 
+// A successful tender POST alone cannot establish that Medusa recorded the
+// entire payment. A second open collection can leave the balance at zero
+// even when the server reports a partial capture.
+export function requirePaidOrder(
+  expected: ConvertedOrder,
+  order: {
+    id?: string;
+    status?: string;
+    currency_code?: string;
+    total?: number;
+    payment_status?: string;
+    summary?: { paid_total?: number; pending_difference?: number; refunded_total?: number } | null;
+  } | null | undefined,
+): void {
+  if (
+    !expected.id || !expected.currencyCode || typeof expected.total !== 'number' ||
+    !Number.isFinite(expected.total) || expected.total < 0 ||
+    order?.id !== expected.id || order.status !== 'pending' ||
+    order.currency_code?.toLowerCase() !== expected.currencyCode.toLowerCase() ||
+    order.total !== expected.total ||
+    (expected.total > 0 && (
+      order.payment_status !== 'captured' || order.summary?.paid_total !== expected.total ||
+      order.summary.pending_difference !== 0 || order.summary.refunded_total !== 0
+    ))
+  ) throw new OrderReconciliationRequired(expected.id, true);
+}
+
 export function requireCompletedOrder(
   orderId: string,
   response: { order?: { id?: string; status?: string } } | null | undefined,

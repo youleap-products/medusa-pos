@@ -1,3 +1,4 @@
+import { terminalSetupComplete } from '@/utils/payment/terminal-setup';
 // import 'react-native-reanimated';
 import { AppStatusBar } from '@/components/AppStatusBar';
 import '../global.css';
@@ -16,10 +17,15 @@ import { QueryClient } from '@tanstack/react-query';
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
 import { Stack } from 'expo-router';
 import * as React from 'react';
+import { Platform } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
+
+// Each of these screens owns a React Native Modal. An extra browser dialog
+// makes its portal inert, so only the native stack needs transparentModal.
+const overlayPresentation = Platform.OS === 'web' ? 'card' : 'transparentModal';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -44,7 +50,7 @@ function App() {
     !!settings.data.sales_channel &&
     !!settings.data.region &&
     !!settings.data.stock_location &&
-    !!(caspitConfig.data?.terminalId);
+    terminalSetupComplete(caspitConfig.data?.terminalId);
 
   return (
     <Stack>
@@ -56,7 +62,7 @@ function App() {
         <Stack.Screen
           name="product-details"
           options={{
-            presentation: 'transparentModal',
+            presentation: overlayPresentation,
             title: 'Product Details',
             headerShown: false,
             animation: 'none',
@@ -68,7 +74,7 @@ function App() {
         <Stack.Screen
           name="orders/[orderId]"
           options={{
-            presentation: 'transparentModal',
+            presentation: overlayPresentation,
             title: 'Order Details',
             headerShown: false,
             animation: 'none',
@@ -80,7 +86,7 @@ function App() {
         <Stack.Screen
           name="customer-lookup"
           options={{
-            presentation: 'transparentModal',
+            presentation: overlayPresentation,
             title: 'Customer Lookup',
             headerShown: false,
             animation: 'none',

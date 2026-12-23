@@ -1,3 +1,4 @@
+import { simulatedTerminal } from '@/utils/payment/terminal-setup';
 import { Globe } from '@/components/icons/globe';
 import { LogOut } from '@/components/icons/log-out';
 import { MapPin } from '@/components/icons/map-pin';
@@ -207,9 +208,9 @@ export default function SettingsScreen() {
           <Tile
             icon={(c) => <Zap size={18} color={c} />}
             label="Terminal"
-            sublabel={terminalId ?? 'Not configured'}
+            sublabel={simulatedTerminal ? 'Simulated (development)' : terminalId ?? 'Not configured'}
             badge={
-              terminalId
+              !simulatedTerminal && terminalId
                 ? { text: isVerified ? 'Verified' : 'Unverified', variant: isVerified ? 'green' : 'yellow' }
                 : undefined
             }

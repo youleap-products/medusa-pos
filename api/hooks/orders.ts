@@ -74,7 +74,7 @@ export const useOrder = (orderId: string) => {
     queryFn: async () => {
       return sdk.admin.order.retrieve(orderId, {
         fields:
-          '+tax_total,+discount_total,+subtotal,+total,+items.variant.options.*,+items.variant.options.option.*,+items.variant.inventory_quantity,+customer.*,+metadata,+summary,+credit_lines.*,+payment_status,+payment_collections.*,+payment_collections.payments.*,+fulfillments.*,+fulfillments.items.*',
+          '+currency_code,+fulfillment_status,+tax_total,+discount_total,+subtotal,+total,+items.variant.options.*,+items.variant.options.option.*,+items.variant.inventory_quantity,+customer.*,+metadata,+summary,+credit_lines.*,+payment_status,+payment_collections.*,+payment_collections.payments.*,+fulfillments.*,+fulfillments.items.*',
       });
     },
     enabled: !!orderId,

@@ -11,6 +11,7 @@ import {
   getOrderCompletionPresentation,
   OrderReconciliationRequired,
   requireCompletedOrder,
+  requirePaidOrder,
   requireDraftOrderForCompletion,
   voidDraftCard,
 } from '../order-completion';
@@ -864,4 +865,38 @@ test.each(['card', 'cash'])('cannot complete a sale from a queued tap after remo
   expect(submitter.blocksTenderChanges()).toBe(false);
   await expect(submitter.submit(complete, [{ method, amount: 100 }])).resolves.toBe(true);
   expect(complete).toHaveBeenCalledTimes(1);
+});
+
+describe('Medusa payment readback before completion', () => {
+  const expected = { id: 'confirmed-order-id', total: 1000, currencyCode: 'ils' };
+  const paid = {
+    id: expected.id, status: 'pending', total: 1000, currency_code: 'ils', payment_status: 'captured',
+    summary: { paid_total: 1000, pending_difference: 0, refunded_total: 0 },
+  };
+  test('accepts one fully captured sale including a split at the register', () => {
+    expect(() => requirePaidOrder(expected, paid)).not.toThrow();
+  });
+  test('permits a free order without a capture', () => {
+    expect(() => requirePaidOrder({ ...expected, total: 0 }, {
+      id: expected.id, total: 0, currency_code: 'ils', status: 'pending',
+    })).not.toThrow();
+  });
+  test.each([
+    { payment_status: 'partially_captured' }, { payment_status: 'authorized' },
+    { payment_status: undefined }, { summary: undefined }, { total: 999 },
+    { id: 'other' }, { status: 'canceled' }, { currency_code: 'usd' },
+    { summary: { ...paid.summary, paid_total: 400 } }, { summary: { ...paid.summary, refunded_total: 1 } },
+    { summary: { ...paid.summary, pending_difference: 1 } },
+  ])('preserves the posted marker for inconsistent payment data (%#)', async changes => {
+    const marker = createPendingMarker();
+    const run = createOrderCompletion('draft-one', marker);
+    const complete = jest.fn();
+    await expect(run(prepare, convert, async (_, acknowledge) => {
+      await acknowledge();
+      requirePaidOrder(expected, { ...paid, ...changes });
+      complete();
+    })).rejects.toMatchObject({ name: 'OrderReconciliationRequired', orderId: expected.id, tendersPosted: true });
+    expect(complete).not.toHaveBeenCalled();
+    await expect(marker.isPending()).resolves.toBe(true);
+  });
 });

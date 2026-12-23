@@ -1,3 +1,4 @@
+import { simulatedTerminal } from '@/utils/payment/terminal-setup';
 import { useUpdateSettings } from '@/contexts/settings';
 import { useInvalidateCaspitConfig } from '@/hooks/useCaspitConfig';
 import { caspitStorage } from '@/utils/storage';
@@ -75,7 +76,7 @@ export const SetupWizardContent: React.FC<SetupWizardContentProps> = ({
 
   const handleStockLocationComplete = (id: string) => {
     setStockLocationId(id);
-    setCurrentStep('terminal-id');
+    setCurrentStep(simulatedTerminal ? 'welcome' : 'terminal-id');
   };
 
   const handleStockLocationCreateNew = () => setCurrentStep('stock-location-creation');

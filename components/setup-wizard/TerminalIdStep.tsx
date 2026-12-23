@@ -1,3 +1,4 @@
+import { simulatedTerminal } from '@/utils/payment/terminal-setup';
 import { CASPIT_CONFIG_SCHEMA } from '@/utils/payment/providers/caspit/CaspitAdapter';
 import { getProvider } from '@/utils/payment/registry';
 import type { VerifyResult } from '@/utils/payment/types';
@@ -95,7 +96,7 @@ export const TerminalIdStep: React.FC<TerminalIdStepProps> = ({ onComplete }) =>
   const hasFailed = !!failure;
 
   const handleVerify = async () => {
-    if (!canVerify || checkInFlight.current) return;
+    if (simulatedTerminal || !canVerify || checkInFlight.current) return;
     checkInFlight.current = true;
     setVerifyState({ phase: 'checking' });
 
@@ -128,6 +129,15 @@ export const TerminalIdStep: React.FC<TerminalIdStepProps> = ({ onComplete }) =>
   const handleContinue = () => {
     if (isVerified && canVerify) onComplete(value, true);
   };
+
+  if (simulatedTerminal) {
+    return (
+      <View className="flex-1 p-5">
+        <Text className="mb-2 text-2xl font-bold">Simulated terminal</Text>
+        <Text>Development mode. Physical terminal verification is disabled.</Text>
+      </View>
+    );
+  }
 
   return (
     <View className="flex-1 p-5">

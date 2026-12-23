@@ -4,6 +4,7 @@ import {
   createOrderCompletion,
   editDraftCheckout,
   requireCompletedOrder,
+  requirePaidOrder,
   requireDraftOrderForCompletion,
 } from '@/utils/payment/order-completion';
 import { pendingOrderCompletionQuery } from '@/utils/payment/order-completion-query';
@@ -720,6 +721,10 @@ export const useCompleteDraftOrder = (
             }
           }
 
+          const recorded = await sdk.admin.order.retrieve(orderId, {
+            fields: 'id,status,total,currency_code,payment_status,summary',
+          });
+          requirePaidOrder({ id: orderId, total, currencyCode }, recorded?.order);
           const completion = await sdk.admin.order.complete(orderId, {});
           requireCompletedOrder(orderId, completion);
           // Journal cleanup may never turn a confirmed sale into a retry.

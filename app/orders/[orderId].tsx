@@ -1,3 +1,4 @@
+import { DemoDelivery } from '@/components/lab/DemoDelivery';
 import { DRAFT_ORDER_DEFAULT_CUSTOMER_EMAIL } from '@/api/hooks/draft-orders';
 import { useFulfillOrder, useOrder, useVoidOrderPayment } from '@/api/hooks/orders';
 import { InfoBanner } from '@/components/InfoBanner';
@@ -439,6 +440,7 @@ const OrderInformation: React.FC<{
         </View>
       </View>
       <FulfillmentSection order={order} />
+      {__DEV__ && <DemoDelivery key={order.id} order={order} />}
       <VoidPaymentSection key={order.id} order={order} currency={currency} />
     </>
   );
