@@ -55,16 +55,21 @@ export function createMedusaReader({ baseUrl, token, branchId, salesChannelId, l
     }
   }
 
+  async function checkLocation() {
+    const location = (await get('stock-locations/' + locationId,
+      'id,sales_channels.id,sales_channels.is_disabled'))?.stock_location;
+    requireValue(location?.id === locationId && Array.isArray(location.sales_channels) &&
+      location.sales_channels.some(c => c?.id === salesChannelId && c.is_disabled === false), 'MEDUSA_SCOPE');
+    return true;
+  }
+
   async function read(request, draft) {
     const id = draft ? request?.draftId : request?.orderId;
     requireValue(validId(id), 'MEDUSA_INVALID_ID');
     requireValue(request.branchId === branchId &&
       (request.locationId === undefined || request.locationId === locationId) &&
       (request.salesChannelId === undefined || request.salesChannelId === salesChannelId), 'MEDUSA_SCOPE');
-    const location = (await get('stock-locations/' + locationId,
-      'id,sales_channels.id,sales_channels.is_disabled'))?.stock_location;
-    requireValue(location?.id === locationId && Array.isArray(location.sales_channels) &&
-      location.sales_channels.some(c => c?.id === salesChannelId && c.is_disabled === false), 'MEDUSA_SCOPE');
+    await checkLocation();
     const source = draft
       ? (await get('draft-orders/' + id,
         'id,status,total,currency_code,sales_channel_id,customer_id,items.id,items.unit_price,items.quantity'))?.draft_order
@@ -103,5 +108,5 @@ export function createMedusaReader({ baseUrl, token, branchId, salesChannelId, l
     return { orderId: source.id, ...summary, status: source.status, paymentStatus: source.payment_status };
   }
 
-  return { verifyDraft, readOrder };
+  return { verifyDraft, readOrder, checkLocation };
 }
