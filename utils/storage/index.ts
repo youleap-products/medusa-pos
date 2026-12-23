@@ -199,3 +199,18 @@ export const hardwareStorage = {
     await kv.set(KEYS.HARDWARE_SETTINGS, serialized);
   },
 };
+
+// Keep unconfirmed demo attempts across logout and reconnect. Re-entry requires
+// a fresh server snapshot for this exact order and cashier before removal.
+export function demoRefundStorage(sale: string) {
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(sale)) throw Error('Missing order identity');
+  const key = KEYS.POS_DEMO_REFUND + '.' + sale;
+  return {
+    get: () => kv.get(key),
+    save: (value: string) => kv.set(key, value),
+    async clearIf(value: string) {
+      if ((await kv.get(key)) !== value) throw Error('Refund journal changed');
+      await kv.delete(key);
+    },
+  };
+}

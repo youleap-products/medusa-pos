@@ -23,6 +23,7 @@ export const KEYS = {
   // Active draft order (cleared on logout / completion)
   DRAFT_ORDER_ID: 'draft_order_id',
   POS_PENDING_ORDER_COMPLETION: 'pos.pendingOrderCompletion',
+  POS_DEMO_REFUND: 'pos.demoRefund',
   POS_DEMO_REVIEW: 'pos.demoReview',
 
   // Hardware (printer / cash drawer toggles)
