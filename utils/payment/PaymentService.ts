@@ -37,11 +37,11 @@ class PaymentService {
 
   /**
    * Queries a transaction by Xfield — use as a recovery check after a timeout
-   * to confirm whether the terminal approved the card before retrying.
+   * to collect evidence only. A missing result never authorizes a retry.
    * @see {@link PaymentProvider.getStatus} for full param/return docs
    */
-  getStatus(xfield: string): Promise<PaymentResult> {
-    return this.provider.getStatus(xfield);
+  getStatus(xfield: string, expectedAgorot?: number): Promise<PaymentResult> {
+    return this.provider.getStatus(xfield, expectedAgorot);
   }
 }
 

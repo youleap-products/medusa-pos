@@ -23,7 +23,7 @@ test('timeout probes same id, locks cash and card after restart, stores late evi
   provider.charge.mockRejectedValueOnce(Error('timeout'));
   expect((await guard().tender('d', [], 120, 'card')).success).toBe(false);
   expect(provider.charge).toHaveBeenCalledWith({ orderId: '1', amount: 120 });
-  expect(provider.getStatus).toHaveBeenCalledWith('1');
+  expect(provider.getStatus).toHaveBeenCalledWith('1', 120);
   provider.getStatus.mockResolvedValue({ success: true, uid: 'late', pan: 'never persist' });
   await expect(guard().tender('d', [], 120, 'cash')).rejects.toThrow();
   await expect(guard().tender('d', [], 120, 'card')).rejects.toThrow();

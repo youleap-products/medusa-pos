@@ -2,7 +2,7 @@ export interface PaymentProvider {
   charge(params: ChargeParams): Promise<PaymentResult>;
   refund(params: RefundParams): Promise<PaymentResult>;
   void(params: VoidParams): Promise<PaymentResult>;
-  getStatus(xfield: string): Promise<PaymentResult>;
+  getStatus(xfield: string, expectedAgorot?: number): Promise<PaymentResult>;
 
   /**
    * Verify a candidate config against the live terminal/network, without

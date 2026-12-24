@@ -1,3 +1,34 @@
+# You POS · HYP
+
+Private integration workspace for the HYP register track. The active branch is `hyp/integration`. The imported `development` branch is the comparison baseline. The original Windows and Web work stays in its own repository. This branch also has a separate [HYP Electron demo shell](desktop/README.md) that reuses the existing local register without importing or modifying the other desktop track.
+
+[Run the Hebrew register simulator and the shift walkthrough](HYP-PILOT.md)
+
+## What is included
+
+- [Shared base df19b14](https://github.com/youleap-products/medusa-pos/commit/df19b14a010ada1f62c53eb6793f869ce3ff916c)
+- [Checkout and recovery 7a1137c](https://github.com/youleap-products/medusa-pos/pull/28), which already includes the attempts and tender-total work
+- [Cancellation checks 1ee7027](https://github.com/youleap-products/medusa-pos/pull/21)
+- [Combined pilot tests](utils/payment/__tests__/hyp-pilot.test.ts) for the 400 ILS cash and 600 ILS card scenario, unknown posting outcomes and split refunds
+
+## Validation
+
+Use Node 22 and a clean checkout. These tests use synthetic payment data.
+
+```sh
+npm ci --ignore-scripts --no-audit --no-fund
+EXPO_PUBLIC_PAYMENT_PROVIDER=mock npm test -- --runInBand
+./node_modules/.bin/tsc --noEmit
+```
+
+The HYP device interface and full register API still need provider verification. The existing Caspit path is separate. A single-device recovery test cannot certify cross-register protection. Before a pilot, verify a shared server claim for charge and cancellation across two registers and restart, permission checks, one sandbox receipt, signature and one inventory movement in the [existing test matrix](https://app.asana.com/0/0/1220435140499968).
+
+Keep this branch isolated from production. Bring in selected upstream changes after review against both checkout and refund tests. Do not sync both repositories automatically or export private HYP work to the public source.
+
+---
+
+## Original starter documentation
+
 # Medusa POS Starter
 
 A lightweight, open-source Point-of-Sale (POS) mobile application for Medusa v2. Built with Expo and React Native, it connects directly to your Medusa Admin REST API for seamless in-store sales.
@@ -66,8 +97,8 @@ Perfect for fast-paced retail environments, this starter helps you extend headle
 
 1. **Clone the repository**:
    ```bash
-   git clone https://github.com/Agilo/medusa-pos-starter.git
-   cd medusa-pos-starter
+   git clone --branch hyp/integration https://github.com/youleap-products/you-pos-hyp.git
+   cd you-pos-hyp
    ```
 
 2. **Install dependencies**:

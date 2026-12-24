@@ -1,3 +1,4 @@
+import { Button } from '@/components/ui/Button';
 import { Form } from '@/components/form/Form';
 import { FormButton } from '@/components/form/FormButton';
 import { TextField } from '@/components/form/TextField';
@@ -68,7 +69,23 @@ const loginSchema = z.object({
 
 type LoginFormData = z.infer<typeof loginSchema>;
 
+const PilotRegister = __DEV__ && process.env.EXPO_PUBLIC_HYP_PILOT === 'true'
+  ? React.lazy(async () => ({ default: (await import('@/components/pilot/PilotRegister')).PilotRegister }))
+  : null;
+
 export default function LoginScreen() {
+  const [pilot, setPilot] = useState(false);
+  if (PilotRegister && pilot) {
+    return (
+      <React.Suspense fallback={<Text>טוענים את קופת ההדמיה…</Text>}>
+        <PilotRegister onExit={() => setPilot(false)} />
+      </React.Suspense>
+    );
+  }
+  return <LoginForm onPilot={PilotRegister ? () => setPilot(true) : undefined} />;
+}
+
+function LoginForm({ onPilot }: { onPilot?: () => void }) {
   const auth = useAuthCtx();
 
   const [error, setError] = useState<string | null>(null);
@@ -94,6 +111,11 @@ export default function LoginScreen() {
       <View className="items-center">
         <View className="w-full max-w-xl gap-6">
           <Text className="text-4xl">Login</Text>
+          {onPilot && (
+            <Button variant="outline" onPress={onPilot} testID="openHypPilot">
+              פתיחת קופת HYP להדמיה בלבד
+            </Button>
+          )}
           {error && <InfoBanner colorScheme="error">{error}</InfoBanner>}
           <Form
             key={auth.state.status === 'loading' ? 'loading' : 'form'}

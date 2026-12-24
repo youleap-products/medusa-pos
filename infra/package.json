@@ -1,0 +1,1 @@
+{"name":"you-pos-hyp-staging-relay","private":true,"dependencies":{"@aws-sdk/client-lambda":"3.1196.0"}}
