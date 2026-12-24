@@ -69,18 +69,15 @@ const loginSchema = z.object({
 
 type LoginFormData = z.infer<typeof loginSchema>;
 
+// The static dev export has no Metro development server to load a lazy route.
 const PilotRegister = __DEV__ && process.env.EXPO_PUBLIC_HYP_PILOT === 'true'
-  ? React.lazy(async () => ({ default: (await import('@/components/pilot/PilotRegister')).PilotRegister }))
+  ? (require('@/components/pilot/PilotRegister') as typeof import('@/components/pilot/PilotRegister')).PilotRegister
   : null;
 
 export default function LoginScreen() {
   const [pilot, setPilot] = useState(false);
   if (PilotRegister && pilot) {
-    return (
-      <React.Suspense fallback={<Text>טוענים את קופת ההדמיה…</Text>}>
-        <PilotRegister onExit={() => setPilot(false)} />
-      </React.Suspense>
-    );
+    return <PilotRegister onExit={() => setPilot(false)} />;
   }
   return <LoginForm onPilot={PilotRegister ? () => setPilot(true) : undefined} />;
 }
