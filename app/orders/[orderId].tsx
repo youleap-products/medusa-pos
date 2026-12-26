@@ -1,5 +1,5 @@
 import { DRAFT_ORDER_DEFAULT_CUSTOMER_EMAIL } from '@/api/hooks/draft-orders';
-import { useFulfillOrder, useOrder, useRefundOrder } from '@/api/hooks/orders';
+import { useFulfillOrder, useOrder, useVoidOrderPayment } from '@/api/hooks/orders';
 import { InfoBanner } from '@/components/InfoBanner';
 import { LoadingBanner } from '@/components/LoadingBanner';
 import { BottomSheet } from '@/components/ui/BottomSheet';
@@ -8,6 +8,7 @@ import { Dialog } from '@/components/ui/Dialog';
 import { FulfillmentStatus, OrderStatus, PaymentStatus } from '@/components/ui/OrderStatus';
 import { Text } from '@/components/ui/Text';
 import { useSettings } from '@/contexts/settings';
+import { needsVoidReview, originalCharge, OriginalCharge } from '@/utils/payment/order-void';
 import { PickupUnconfirmedError } from '@/utils/fulfillment/pickup';
 import { AdminOrder, AdminOrderLineItem } from '@medusajs/types';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
@@ -73,146 +74,93 @@ const CustomerInformation: React.FC<{
   );
 };
 
-type RefundState = 'idle' | 'confirm' | 'processing' | 'success' | 'error';
-
-const RefundSection: React.FC<{ order: AdminOrder; currency: string }> = ({ order, currency }) => {
-  const [refundState, setRefundState] = React.useState<RefundState>('idle');
-  const [errorMessage, setErrorMessage] = React.useState('');
-
-  const refundOrder = useRefundOrder();
-
-  const paidAmount = order.payment_collections?.reduce(
-    (acc, col) => acc + (col.captured_amount ?? 0) - (col.refunded_amount ?? 0),
-    0,
-  ) ?? 0;
-
-  console.log('[RefundSection]', JSON.stringify({
-    payment_status: order.payment_status,
-    paidAmount,
-    caspit_uid: order.metadata?.caspit_uid,
-    collections: order.payment_collections?.map((c) => ({
-      id: c.id,
-      status: c.status,
-      captured_amount: c.captured_amount,
-      refunded_amount: c.refunded_amount,
-    })),
-  }));
-
-  // Only show refund button if there's something to refund
-  const isRefundable = paidAmount > 0 && order.payment_status !== 'refunded';
-  console.log('[RefundSection] isRefundable=', isRefundable);
-  // TEMP: always render to debug visibility
-  // if (!isRefundable) return null;
-
-  const hasUid = !!order.metadata?.caspit_uid;
-  const actionLabel = hasUid ? 'Cancel Transaction' : 'Refund';
-  const actionDescription = hasUid
-    ? 'This will cancel the terminal transaction. No card needed.'
-    : 'The customer must tap their card on the terminal to complete the refund.';
-
-  const handleConfirm = () => {
-    setRefundState('processing');
-    refundOrder.mutate(
-      { order, amount: paidAmount },
-      {
-        onSuccess: () => setRefundState('success'),
-        onError: (err) => {
-          setErrorMessage(err.message ?? 'Refund failed');
-          setRefundState('error');
-        },
-      },
-    );
+const VoidPaymentSection: React.FC<{ order: AdminOrder; currency: string }> = ({ order, currency }) => {
+  const [confirmation, setConfirmation] = React.useState<OriginalCharge | null>(null);
+  const cancellation = useVoidOrderPayment();
+  const charge = originalCharge(order);
+  const submitted = React.useRef(false);
+  const close = () => {
+    if (cancellation.isPending) return;
+    setConfirmation(null);
+    submitted.current = false;
+    cancellation.reset();
   };
 
-  return (
-    <>
-      <View className="mt-4">
-        <Button
-          variant="outline"
-          onPress={() => setRefundState('confirm')}
-          textClassName="text-red-500"
-        >
-          {actionLabel}
-        </Button>
-      </View>
-
-      {/* Confirm dialog */}
+  if (confirmation) {
+    return (
       <Dialog
-        visible={refundState === 'confirm'}
-        title={actionLabel}
-        onClose={() => setRefundState('idle')}
+        visible
+        title="Cancel original card transaction"
+        onClose={close}
+        showCloseButton={!cancellation.isPending}
         dismissOnOverlayPress={false}
       >
-        <View className="gap-4">
-          <Text className="text-sm text-gray-300">{actionDescription}</Text>
-          <View className="flex-row items-center justify-between">
-            <Text className="text-sm text-gray-300">Amount</Text>
+        {cancellation.isPending ? (
+          <LoadingBanner variant="ghost">Checking payment and contacting terminal...</LoadingBanner>
+        ) : cancellation.isSuccess || cancellation.isError ? (
+          <View className="gap-4">
+            <InfoBanner colorScheme={cancellation.isSuccess ? 'success' : 'error'}>
+              {cancellation.isSuccess ? 'Card transaction cancelled.' : cancellation.error?.message}
+            </InfoBanner>
+            <Button onPress={close}>Close</Button>
+          </View>
+        ) : (
+          <View className="gap-4">
+            <Text>Cancel the full original card payment on the terminal?</Text>
             <Text className="text-lg">
-              {paidAmount.toLocaleString('en-US', {
+              {confirmation.amount.toLocaleString('en-US', {
                 style: 'currency',
                 currency,
                 currencyDisplay: 'narrowSymbol',
               })}
             </Text>
+            <View className="flex-row gap-3">
+              <Button variant="outline" className="flex-1" onPress={close}>
+                Back
+              </Button>
+              <Button
+                className="flex-1"
+                onPress={() => {
+                  if (submitted.current) return;
+                  submitted.current = true;
+                  cancellation.mutate(confirmation);
+                }}
+              >
+                Confirm
+              </Button>
+            </View>
           </View>
-          <View className="flex-row gap-3">
-            <Button variant="outline" className="flex-1" onPress={() => setRefundState('idle')}>
-              Cancel
-            </Button>
-            <Button className="flex-1" onPress={handleConfirm}>
-              Confirm
-            </Button>
-          </View>
-        </View>
+        )}
       </Dialog>
+    );
+  }
 
-      {/* Processing — blocks UI while terminal is active */}
-      <Dialog
-        visible={refundState === 'processing'}
-        title={hasUid ? 'Cancelling...' : 'Waiting for card...'}
-        showCloseButton={false}
-        dismissOnOverlayPress={false}
-      >
-        <View className="items-center gap-4 py-4">
-          <LoadingBanner variant="ghost">
-            {hasUid ? 'Communicating with terminal' : 'Ask customer to tap card on terminal'}
-          </LoadingBanner>
-        </View>
-      </Dialog>
+  if (!charge || process.env.EXPO_PUBLIC_PAYMENT_PROVIDER !== 'ashrait') {
+    if (order.payment_status === 'not_paid') {
+      return (
+        <InfoBanner variant="outline">
+          No confirmed payment. Check the original invoice for any account credit.
+        </InfoBanner>
+      );
+    }
+    if (['partially_captured', 'partially_refunded', 'captured'].includes(order.payment_status)) {
+      return (
+        <InfoBanner variant="outline">
+          Review the original payment details. Automatic cancellation is unavailable.
+        </InfoBanner>
+      );
+    }
+    return null;
+  }
 
-      {/* Success */}
-      <Dialog
-        visible={refundState === 'success'}
-        title="Done"
-        onClose={() => setRefundState('idle')}
-      >
-        <View className="gap-4">
-          <InfoBanner colorScheme="success">
-            {hasUid ? 'Transaction cancelled successfully.' : 'Refund processed successfully.'}
-          </InfoBanner>
-          <Button onPress={() => setRefundState('idle')}>Close</Button>
-        </View>
-      </Dialog>
+  if (needsVoidReview(charge.uid)) {
+    return <InfoBanner variant="outline">Cancellation requested. Verify the terminal and payment record.</InfoBanner>;
+  }
 
-      {/* Error */}
-      <Dialog
-        visible={refundState === 'error'}
-        title="Refund Failed"
-        onClose={() => setRefundState('idle')}
-      >
-        <View className="gap-4">
-          <InfoBanner colorScheme="error">{errorMessage}</InfoBanner>
-          <View className="flex-row gap-3">
-            <Button variant="outline" className="flex-1" onPress={() => setRefundState('idle')}>
-              Close
-            </Button>
-            <Button className="flex-1" onPress={() => setRefundState('confirm')}>
-              Try Again
-            </Button>
-          </View>
-        </View>
-      </Dialog>
-    </>
+  return (
+    <Button variant="outline" className="mt-4" textClassName="text-red-500" onPress={() => setConfirmation(charge)}>
+      Cancel Card Transaction
+    </Button>
   );
 };
 
@@ -334,7 +282,6 @@ const OrderInformation: React.FC<{
   order: AdminOrder;
   currency: string;
 }> = ({ order, currency }) => {
-  console.log('[OrderInformation] rendered, order.id=', order.id);
   const automaticTaxesOn = !!order.region?.automatic_taxes;
   const shippingTotal = automaticTaxesOn ? order.shipping_total : order.shipping_subtotal;
 
@@ -431,16 +378,13 @@ const OrderInformation: React.FC<{
           </View>
           <View className="flex-1">
             <Text className="text-right text-sm">
-              {order.payment_collections
-                .reduce(
-                  (acc, collection) => acc + (collection.captured_amount ?? 0) - (collection.refunded_amount ?? 0),
-                  0,
-                )
-                .toLocaleString('en-US', {
-                  style: 'currency',
-                  currency,
-                  currencyDisplay: 'narrowSymbol',
-                })}
+              {Number.isFinite(order.summary?.paid_total) && Number.isFinite(order.summary?.refunded_total)
+                ? (order.summary.paid_total - order.summary.refunded_total).toLocaleString('en-US', {
+                    style: 'currency',
+                    currency,
+                    currencyDisplay: 'narrowSymbol',
+                  })
+                : 'Unavailable'}
             </Text>
           </View>
         </View>
@@ -450,27 +394,31 @@ const OrderInformation: React.FC<{
           </View>
           <View className="flex-1">
             <Text className="text-right text-sm">
-              {(order.credit_lines ?? [])
-                .reduce((acc, collection) => acc + ((collection.amount as unknown as number) ?? 0), 0)
-                .toLocaleString('en-US', {
-                  style: 'currency',
-                  currency,
-                  currencyDisplay: 'narrowSymbol',
-                })}
+              {order.credit_lines?.every((line) => Number.isFinite(line.amount))
+                ? order.credit_lines
+                    .reduce((acc, line) => acc + Number(line.amount), 0)
+                    .toLocaleString('en-US', {
+                      style: 'currency',
+                      currency,
+                      currencyDisplay: 'narrowSymbol',
+                    })
+                : 'Unavailable'}
             </Text>
           </View>
         </View>
         <View className="flex-row items-center justify-between gap-4">
           <View className="flex-1">
-            <Text className="text-sm text-gray-300">Outstanding Amount</Text>
+            <Text className="text-sm text-gray-300">Order Balance</Text>
           </View>
           <View className="flex-1">
             <Text className="text-right text-sm">
-              {(order.summary.pending_difference ?? 0).toLocaleString('en-US', {
-                style: 'currency',
-                currency,
-                currencyDisplay: 'narrowSymbol',
-              })}
+              {Number.isFinite(order.summary?.pending_difference)
+                ? order.summary.pending_difference.toLocaleString('en-US', {
+                    style: 'currency',
+                    currency,
+                    currencyDisplay: 'narrowSymbol',
+                  })
+                : 'Unavailable'}
             </Text>
           </View>
         </View>
@@ -491,7 +439,7 @@ const OrderInformation: React.FC<{
         </View>
       </View>
       <FulfillmentSection order={order} />
-      <RefundSection order={order} currency={currency} />
+      <VoidPaymentSection key={order.id} order={order} currency={currency} />
     </>
   );
 };

@@ -117,17 +117,71 @@ export const settingsStorage = {
 
 // ─── Draft order ────────────────────────────────────────────────────────────
 
+let draftPointerWrites = Promise.resolve();
+
+function writeDraftPointer(write: () => Promise<void>): Promise<void> {
+  const result = draftPointerWrites.then(write);
+  draftPointerWrites = result.catch(() => {});
+  return result;
+}
+
 export const draftOrderStorage = {
   get(): Promise<string | null> {
-    return kv.get(KEYS.DRAFT_ORDER_ID);
+    return draftPointerWrites.then(() => kv.get(KEYS.DRAFT_ORDER_ID));
   },
   set(id: string): Promise<void> {
-    return kv.set(KEYS.DRAFT_ORDER_ID, id);
+    return writeDraftPointer(() => kv.set(KEYS.DRAFT_ORDER_ID, id));
   },
   clear(): Promise<void> {
-    return kv.delete(KEYS.DRAFT_ORDER_ID);
+    return writeDraftPointer(() => kv.delete(KEYS.DRAFT_ORDER_ID));
+  },
+  clearIfCurrent(id: string): Promise<void> {
+    return writeDraftPointer(async () => {
+      if ((await kv.get(KEYS.DRAFT_ORDER_ID)) === id) await kv.delete(KEYS.DRAFT_ORDER_ID);
+    });
   },
 };
+
+// A single marker per draft, carrying only the confirmed order reference when known.
+// It survives app restarts and is separate from the current cart pointer.
+export function orderCompletionStorage(draftOrderId: string) {
+  const key = `${KEYS.POS_PENDING_ORDER_COMPLETION}.${draftOrderId}`;
+
+  async function save(value: string): Promise<void> {
+    await kv.set(key, value);
+    // The web adapter can be unavailable. Only proceed with a verified marker.
+    if ((await kv.get(key)) !== value) throw new Error('Could not save checkout recovery state.');
+  }
+
+  return {
+    async read(): Promise<{ orderId?: string; tendersPosted?: true } | null> {
+      const value = await kv.get(key);
+      if (value === null) return null;
+      if (value.startsWith('tenders-posted:')) {
+        const orderId = value.slice('tenders-posted:'.length).trim();
+        return orderId ? { orderId, tendersPosted: true } : {};
+      }
+      const orderId = value.startsWith('order:') ? value.slice('order:'.length).trim() : '';
+      // Older markers and unrecognized nonempty states still block retries.
+      return orderId ? { orderId } : {};
+    },
+    async isPending(): Promise<boolean> {
+      return (await kv.get(key)) !== null;
+    },
+    markPending(): Promise<void> {
+      return save('pending');
+    },
+    recordOrderId(orderId: string): Promise<void> {
+      return save(`order:${orderId}`);
+    },
+    recordTenderPosting(orderId: string): Promise<void> {
+      return save(`tenders-posted:${orderId}`);
+    },
+    clear(): Promise<void> {
+      return kv.delete(key);
+    },
+  };
+}
 
 // ─── Hardware (printer / cash drawer toggles, JSON-serialized blob) ─────────
 
