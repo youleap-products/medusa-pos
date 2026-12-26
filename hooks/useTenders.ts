@@ -13,6 +13,8 @@ export interface Tender {
   id: string;
   method: TenderMethod;
   amount: number;
+  /** Currency shown for this tender when it was taken. */
+  currencyCode: string;
   /** Caspit/Ashrait transaction Uid — present on successful card tenders, used for void/refund later. */
   caspit_uid?: string;
   /** Masked PAN as returned by the terminal. Card tenders only. */
@@ -45,13 +47,8 @@ function nextId(): string {
 /**
  * Tender-list state for the checkout screen.
  *
- * The hook is the source of truth for split payment: callers add a tender
- * after the hardware (cash drawer / Caspit terminal) has already settled
- * its part, so a tender in the list always represents real money that
- * physically moved. Removal is the cashier's "I didn't mean to add that"
- * escape hatch — the caller is responsible for the corresponding
- * hardware-side reversal (Caspit void / drawer reopen) before calling
- * `remove`.
+ * Card tenders require a confirmed charge and must be voided before removal.
+ * Cash amounts are staged here. Open the drawer only after a confirmed sale.
  */
 export function useTenders(total: number): UseTendersResult {
   const [tenders, setTenders] = React.useState<Tender[]>([]);

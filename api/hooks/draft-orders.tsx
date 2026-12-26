@@ -1,4 +1,15 @@
+import {
+  OrderReconciliationRequired,
+  cancelDraftCheckout,
+  createOrderCompletion,
+  editDraftCheckout,
+  requireCompletedOrder,
+  requireDraftOrderForCompletion,
+} from '@/utils/payment/order-completion';
+import { pendingOrderCompletionQuery } from '@/utils/payment/order-completion-query';
+import { cardJournal } from '@/utils/payment/card-journal';
 import { recordPayments } from '@/utils/payment/safety';
+import { matchesTenderCart, type TenderCart, validateTenderCurrency, validateTenderTotal } from '@/utils/payment/tender-total';
 import { useMedusaSdk } from '@/contexts/auth';
 import { useSettings } from '@/contexts/settings';
 import { isFetchError, showErrorToast } from '@/utils/errors';
@@ -9,8 +20,8 @@ import {
   AdminDraftOrderResponse,
   AdminUpdateDraftOrderItem,
 } from '@medusajs/types';
-import { useMutation, UseMutationOptions, useQuery, useQueryClient } from '@tanstack/react-query';
-import { draftOrderStorage } from '@/utils/storage';
+import { useIsMutating, useMutation, UseMutationOptions, useQuery, useQueryClient } from '@tanstack/react-query';
+import { draftOrderStorage, orderCompletionStorage } from '@/utils/storage';
 import * as React from 'react';
 
 export const DRAFT_ORDER_DEFAULT_CUSTOMER_EMAIL = 'noreply+pos-guest@agilo.com';
@@ -76,7 +87,20 @@ const useGetOrSetDraftOrderId = () => {
   }, [getOrSetDefaultCustomer, sdk, settings.data?.region?.id, settings.data?.sales_channel?.id]);
 };
 
-const DRAFT_PRICE_FIELDS =
+const useGuardedDraftOrderEdit = () => {
+  const getOrSetDraftOrderId = useGetOrSetDraftOrderId();
+
+  return async <T,>(edit: (draftOrderId: string) => Promise<T>): Promise<T> => {
+    const draftOrderId = await getOrSetDraftOrderId();
+    return editDraftCheckout(
+      draftOrderId,
+      cardJournal.guardMarker(draftOrderId, orderCompletionStorage(draftOrderId)),
+      () => edit(draftOrderId),
+    );
+  };
+};
+
+export const DRAFT_PRICE_FIELDS =
   '+customer_id,+currency_code,+tax_total,+discount_total,+subtotal,+total,+items.total,+items.tax_total,+items.discount_total,+items.variant.options.*,+items.variant.options.option.*,+items.variant.inventory_quantity,+customer.*';
 
 export const useDraftOrderOrOrder = (draftOrderId: string) => {
@@ -132,8 +156,12 @@ export const useCancelDraftOrder = (options?: Omit<UseMutationOptions<void>, 'mu
         throw new Error('Draft order ID not found');
       }
 
-      await draftOrderStorage.clear();
-      await sdk.admin.draftOrder.delete(draftOrderId);
+      await cancelDraftCheckout(
+        draftOrderId,
+        cardJournal.guardMarker(draftOrderId, orderCompletionStorage(draftOrderId)),
+        () => sdk.admin.draftOrder.delete(draftOrderId),
+        () => draftOrderStorage.clearIfCurrent(draftOrderId),
+      );
     },
     ...options,
     onSettled: async (...args) => {
@@ -146,6 +174,10 @@ export const useCancelDraftOrder = (options?: Omit<UseMutationOptions<void>, 'mu
 
       return options?.onSettled?.(...args);
     },
+    onError(error, variables, context) {
+      showErrorToast(error);
+      return options?.onError?.(error, variables, context);
+    },
   });
 };
 
@@ -157,19 +189,18 @@ export const useAddToDraftOrder = (
 ) => {
   const sdk = useMedusaSdk();
   const queryClient = useQueryClient();
-  const getOrSetDraftOrderId = useGetOrSetDraftOrderId();
+  const editDraftOrder = useGuardedDraftOrderEdit();
 
   return useMutation({
     mutationKey: ['draft-order', 'items', 'add'],
-    mutationFn: async (items: AdminAddDraftOrderItems) => {
-      const draftOrderId = await getOrSetDraftOrderId();
+    mutationFn: (items: AdminAddDraftOrderItems) => editDraftOrder(async (draftOrderId) => {
       await sdk.admin.draftOrder.beginEdit(draftOrderId);
       await sdk.admin.draftOrder.addItems(draftOrderId, items).catch(async (error) => {
         await sdk.admin.draftOrder.cancelEdit(draftOrderId);
         throw error;
       });
       return sdk.admin.draftOrder.confirmEdit(draftOrderId);
-    },
+    }),
     ...options,
     onSettled: async (...args) => {
       if (queryClient.isMutating({ mutationKey: ['draft-order'], exact: false }) === 1) {
@@ -217,7 +248,7 @@ export const useUpdateDraftOrderItem = (
 ) => {
   const sdk = useMedusaSdk();
   const queryClient = useQueryClient();
-  const getOrSetDraftOrderId = useGetOrSetDraftOrderId();
+  const editDraftOrder = useGuardedDraftOrderEdit();
 
   return useMutation({
     mutationKey: ['draft-order', 'items', 'update'],
@@ -278,16 +309,17 @@ export const useUpdateDraftOrderItem = (
           }
 
           // Perform the actual update
-          const draftOrderId = await getOrSetDraftOrderId();
-          await sdk.admin.draftOrder.beginEdit(draftOrderId);
+          await editDraftOrder(async (draftOrderId) => {
+            await sdk.admin.draftOrder.beginEdit(draftOrderId);
 
-          try {
-            await sdk.admin.draftOrder.updateItem(draftOrderId, item.id, item.update);
-            await sdk.admin.draftOrder.confirmEdit(draftOrderId);
-          } catch (error) {
-            await sdk.admin.draftOrder.cancelEdit(draftOrderId);
-            throw error;
-          }
+            try {
+              await sdk.admin.draftOrder.updateItem(draftOrderId, item.id, item.update);
+              await sdk.admin.draftOrder.confirmEdit(draftOrderId);
+            } catch (error) {
+              await sdk.admin.draftOrder.cancelEdit(draftOrderId);
+              throw error;
+            }
+          });
         })
         .catch((error) => {
           // Only reject if not aborted (aborted updates should resolve silently)
@@ -377,12 +409,11 @@ export const useAddPromotion = (
 ) => {
   const sdk = useMedusaSdk();
   const queryClient = useQueryClient();
-  const getOrSetDraftOrderId = useGetOrSetDraftOrderId();
+  const editDraftOrder = useGuardedDraftOrderEdit();
 
   return useMutation({
     mutationKey: ['draft-order', 'promotions', 'add'],
-    mutationFn: async (promotionCode: string) => {
-      const draftOrderId = await getOrSetDraftOrderId();
+    mutationFn: (promotionCode: string) => editDraftOrder(async (draftOrderId) => {
       await sdk.admin.draftOrder.beginEdit(draftOrderId);
       await sdk.admin.draftOrder
         .addPromotions(draftOrderId, {
@@ -393,7 +424,7 @@ export const useAddPromotion = (
           throw error;
         });
       return sdk.admin.draftOrder.confirmEdit(draftOrderId);
-    },
+    }),
     ...options,
     onSettled: async (...args) => {
       if (queryClient.isMutating({ mutationKey: ['draft-order'], exact: false }) === 1) {
@@ -420,12 +451,11 @@ export const useRemovePromotion = (
 ) => {
   const sdk = useMedusaSdk();
   const queryClient = useQueryClient();
-  const getOrSetDraftOrderId = useGetOrSetDraftOrderId();
+  const editDraftOrder = useGuardedDraftOrderEdit();
 
   return useMutation({
     mutationKey: ['draft-order', 'promotions', 'remove'],
-    mutationFn: async (promotionCode: string) => {
-      const draftOrderId = await getOrSetDraftOrderId();
+    mutationFn: (promotionCode: string) => editDraftOrder(async (draftOrderId) => {
       await sdk.admin.draftOrder.beginEdit(draftOrderId);
       await sdk.admin.draftOrder
         .removePromotions(draftOrderId, {
@@ -436,7 +466,7 @@ export const useRemovePromotion = (
           throw error;
         });
       return sdk.admin.draftOrder.confirmEdit(draftOrderId);
-    },
+    }),
     ...options,
     onSettled: async (...args) => {
       if (queryClient.isMutating({ mutationKey: ['draft-order'], exact: false }) === 1) {
@@ -463,12 +493,11 @@ export const useUpdateDraftOrderCustomer = (
 ) => {
   const sdk = useMedusaSdk();
   const queryClient = useQueryClient();
-  const getOrSetDraftOrderId = useGetOrSetDraftOrderId();
+  const editDraftOrder = useGuardedDraftOrderEdit();
 
   return useMutation({
     mutationKey: ['draft-order', 'customer', 'update'],
-    mutationFn: async (data) => {
-      const draftOrderId = await getOrSetDraftOrderId();
+    mutationFn: (data) => editDraftOrder(async (draftOrderId) => {
       await sdk.admin.draftOrder.beginEdit(draftOrderId);
       await sdk.admin.draftOrder
         .update(draftOrderId, { customer_id: data?.id, email: data?.email })
@@ -477,7 +506,7 @@ export const useUpdateDraftOrderCustomer = (
           throw error;
         });
       return sdk.admin.draftOrder.confirmEdit(draftOrderId);
-    },
+    }),
     ...options,
     onMutate(data) {
       options?.onMutate?.(data);
@@ -529,11 +558,12 @@ export const useUpdateDraftOrderCustomer = (
 };
 
 /**
- * Tender shape accepted by the backend `/admin/orders/:id/pos-payments` route.
- * Mirrors the local `Tender` type but drops the UI-only `id`.
+ * Checkout tender with the locally observed currency. The payment endpoint
+ * receives the existing tender payload after currency has been verified.
  */
 export interface CompleteDraftOrderTender {
   method: 'cash' | 'card';
+  currencyCode: string;
   /** Amount in the order's smallest currency unit (agorot/cents). */
   amount: number;
   /** Caspit Uid for card tenders — used by the backend to record the external reference. */
@@ -543,6 +573,7 @@ export interface CompleteDraftOrderTender {
 }
 
 export type CompleteDraftOrderInput = {
+  cart: TenderCart;
   /**
    * Tenders that settle the order. Empty array is rejected — every completion
    * must carry at least one tender (a free order would still have a single
@@ -558,6 +589,14 @@ export type CompleteDraftOrderInput = {
   shippingOptionId?: string;
 };
 
+export const usePendingOrderCompletion = (draftOrderId: string) =>
+  useQuery(pendingOrderCompletionQuery(draftOrderId));
+
+const completeDraftOrderKey = (draftOrderId: string) => ['draft-order', draftOrderId, 'complete'];
+
+export const useIsCompletingDraftOrder = (draftOrderId: string) =>
+  useIsMutating({ mutationKey: completeDraftOrderKey(draftOrderId), exact: true }) > 0;
+
 export const useCompleteDraftOrder = (
   draftOrderId: string,
   options?: Omit<UseMutationOptions<void, Error, CompleteDraftOrderInput, unknown>, 'mutationKey' | 'mutationFn'>,
@@ -565,10 +604,14 @@ export const useCompleteDraftOrder = (
   const sdk = useMedusaSdk();
   const queryClient = useQueryClient();
   const settings = useSettings();
+  const orderCompletion = React.useMemo(
+    () => createOrderCompletion(draftOrderId, orderCompletionStorage(draftOrderId)),
+    [draftOrderId],
+  );
 
   return useMutation({
-    mutationKey: ['draft-order', draftOrderId, 'complete'],
-    mutationFn: async ({ tenders, shippingOptionId }: CompleteDraftOrderInput) => {
+    mutationKey: completeDraftOrderKey(draftOrderId),
+    mutationFn: async ({ tenders, shippingOptionId, cart }: CompleteDraftOrderInput) => {
       if (!draftOrderId) {
         throw new Error('Draft order ID is required to complete the order');
       }
@@ -576,100 +619,128 @@ export const useCompleteDraftOrder = (
         throw new Error('At least one tender is required to complete the order');
       }
 
-      const { draft_order } = await sdk.admin.draftOrder.retrieve(draftOrderId, {
-        fields:
-          '+tax_total,+discount_total,+subtotal,+total,+items.variant.options.*,+items.variant.options.option.*,+items.variant.inventory_quantity,+customer.*,+customer.addresses.*',
-      });
-
-      const stockLocation = settings.data?.stock_location;
-      const billingAddress =
-        draft_order.customer?.addresses.find(
-          (address) => address.is_default_billing || address.id === draft_order.customer?.default_billing_address_id,
-        ) || draft_order.customer?.addresses[0];
-
-      console.log('[completeOrder] step: update');
-      await sdk.admin.draftOrder.update(draftOrderId, {
-        billing_address: billingAddress
-          ? {
-              first_name: billingAddress.first_name ?? undefined,
-              last_name: billingAddress.last_name ?? undefined,
-              company: billingAddress.company ?? undefined,
-              address_1: billingAddress.address_1 ?? undefined,
-              address_2: billingAddress.address_2 ?? undefined,
-              postal_code: billingAddress.postal_code ?? undefined,
-              city: billingAddress.city ?? undefined,
-              province: billingAddress.province ?? undefined,
-              country_code: billingAddress.country_code ?? undefined,
-              phone: billingAddress.phone ?? undefined,
-            }
-          : undefined,
-        shipping_address: stockLocation
-          ? {
-              company: stockLocation.name,
-              address_1: stockLocation.address?.address_1 ?? undefined,
-              address_2: stockLocation.address?.address_2 ?? undefined,
-              postal_code: stockLocation.address?.postal_code ?? undefined,
-              city: stockLocation.address?.city ?? undefined,
-              province: stockLocation.address?.province ?? undefined,
-              country_code: stockLocation.address?.country_code ?? undefined,
-              phone: stockLocation.address?.phone ?? undefined,
-            }
-          : undefined,
-      });
-
-      // Cancel any open edit session left from a previous failed attempt
-      try {
-        await sdk.admin.draftOrder.cancelEdit(draftOrderId);
-        console.log('[completeOrder] cancelEdit done (had open session)');
-      } catch {
-        // No open edit session — expected
-      }
-
-      console.log('[completeOrder] step: convertToOrder');
-      try {
-        await sdk.admin.draftOrder.convertToOrder(draftOrderId);
-        console.log('[completeOrder] convertToOrder done');
-      } catch (e: any) {
-        console.error('[completeOrder] convertToOrder failed', e?.status, JSON.stringify({ msg: e?.message, statusText: e?.statusText, type: e?.type, stack: e?.stack?.substring(0, 300) }));
-        throw e;
-      }
-
-      // Clear immediately after convert — if anything below throws, the ID must not
-      // remain in storage or the next addItems will 500 against a non-draft order.
-      await draftOrderStorage.clear();
-
-      // Never substitute a generic paid flag for the provider ledger.
-      await recordPayments(() =>
-        sdk.client.fetch(`/admin/orders/${draftOrderId}/pos-payments`, {
-          method: 'POST',
-          body: { tenders },
-        }),
-      );
-
-      // Stash the cashier's chosen shipping option in order metadata so
-      // `useFulfillOrder` can pass it to `createFulfillment.shipping_option_id`
-      // later — this lets fulfillment resolve a provider without us having to
-      // attach a shipping_method to the order itself. If the cashier skipped
-      // the picker, fulfillment will rely on Medusa's defaults / fail loudly.
-      if (shippingOptionId) {
-        try {
-          await sdk.admin.order.update(draftOrderId, {
-            metadata: { pos_shipping_option_id: shippingOptionId },
+      await orderCompletion(
+        async () => {
+          if (!(await cardJournal.matches(draftOrderId, tenders))) throw new OrderReconciliationRequired();
+          const draftResponse = await sdk.admin.draftOrder.retrieve(draftOrderId, {
+            fields: DRAFT_PRICE_FIELDS + ',+customer.addresses.*',
           });
-          console.log('[completeOrder] pos_shipping_option_id saved', shippingOptionId);
-        } catch (e: any) {
-          console.warn('[completeOrder] failed to save pos_shipping_option_id', e?.message);
-        }
-      }
+          const draft = requireDraftOrderForCompletion(draftOrderId, draftResponse);
+          if (!matchesTenderCart(cart, draft)) {
+            throw new Error('Cart changed. Check the customer, items and payments before completing the sale.');
+          }
+          validateTenderCurrency(tenders, draft.currency_code);
+          validateTenderTotal(tenders, draft.total);
 
-      await sdk.admin.order.complete(draftOrderId, {});
+          const stockLocation = settings.data?.stock_location;
+          const billingAddress =
+            draft.customer?.addresses.find(
+              (address) => address.is_default_billing || address.id === draft.customer?.default_billing_address_id,
+            ) || draft.customer?.addresses[0];
+
+          console.log('[completeOrder] step: update');
+          await sdk.admin.draftOrder.update(draftOrderId, {
+            billing_address: billingAddress
+              ? {
+                  first_name: billingAddress.first_name ?? undefined,
+                  last_name: billingAddress.last_name ?? undefined,
+                  company: billingAddress.company ?? undefined,
+                  address_1: billingAddress.address_1 ?? undefined,
+                  address_2: billingAddress.address_2 ?? undefined,
+                  postal_code: billingAddress.postal_code ?? undefined,
+                  city: billingAddress.city ?? undefined,
+                  province: billingAddress.province ?? undefined,
+                  country_code: billingAddress.country_code ?? undefined,
+                  phone: billingAddress.phone ?? undefined,
+                }
+              : undefined,
+            shipping_address: stockLocation
+              ? {
+                  company: stockLocation.name,
+                  address_1: stockLocation.address?.address_1 ?? undefined,
+                  address_2: stockLocation.address?.address_2 ?? undefined,
+                  postal_code: stockLocation.address?.postal_code ?? undefined,
+                  city: stockLocation.address?.city ?? undefined,
+                  province: stockLocation.address?.province ?? undefined,
+                  country_code: stockLocation.address?.country_code ?? undefined,
+                  phone: stockLocation.address?.phone ?? undefined,
+                }
+              : undefined,
+          });
+
+          // Cancel any open edit session left from a previous failed attempt
+          try {
+            await sdk.admin.draftOrder.cancelEdit(draftOrderId);
+            console.log('[completeOrder] cancelEdit done (had open session)');
+          } catch {
+            // No open edit session — expected
+          }
+
+          // Updating addresses and cancelling an edit can change the amount due.
+          const confirmation = await sdk.admin.draftOrder.retrieve(draftOrderId, {
+            fields: DRAFT_PRICE_FIELDS,
+          });
+          const confirmedDraft = requireDraftOrderForCompletion(draftOrderId, confirmation);
+          if (!matchesTenderCart(cart, confirmedDraft)) {
+            throw new Error('Cart changed. Check the customer, items and payments before completing the sale.');
+          }
+          validateTenderCurrency(tenders, confirmedDraft.currency_code);
+          validateTenderTotal(tenders, confirmedDraft.total);
+        },
+        async () => {
+          const { order } = await sdk.admin.draftOrder.convertToOrder(draftOrderId, { fields: '+total,+currency_code' });
+          return order && { id: order.id, total: order.total, currencyCode: order.currency_code };
+        },
+        async ({ id: orderId, total, currencyCode }, acknowledgeTenderPosting) => {
+          // Conversion can change the amount after the last draft check.
+          validateTenderCurrency(tenders, currencyCode);
+          validateTenderTotal(tenders, total);
+          // Never substitute a generic paid flag for the provider ledger.
+          await recordPayments(() =>
+            sdk.client.fetch(`/admin/orders/${orderId}/pos-payments`, {
+              method: 'POST',
+              body: { tenders: tenders.map(({ currencyCode: _currency, ...tender }) => tender) },
+            }),
+          );
+          await acknowledgeTenderPosting();
+
+          // Stash the cashier's chosen shipping option in order metadata so
+          // `useFulfillOrder` can pass it to `createFulfillment.shipping_option_id`
+          // later — this lets fulfillment resolve a provider without us having to
+          // attach a shipping_method to the order itself. If the cashier skipped
+          // the picker, fulfillment will rely on Medusa's defaults / fail loudly.
+          if (shippingOptionId) {
+            try {
+              await sdk.admin.order.update(orderId, {
+                metadata: { pos_shipping_option_id: shippingOptionId },
+              });
+              console.log('[completeOrder] pos_shipping_option_id saved', shippingOptionId);
+            } catch (e: any) {
+              console.warn('[completeOrder] failed to save pos_shipping_option_id', e?.message);
+            }
+          }
+
+          const completion = await sdk.admin.order.complete(orderId, {});
+          requireCompletedOrder(orderId, completion);
+          // Journal cleanup may never turn a confirmed sale into a retry.
+          await cardJournal.completed(draftOrderId).catch(() => {});
+          // Keep the cart reachable while the payment outcome is uncertain.
+          // Clear only this cart, since another draft may have since opened.
+          try {
+            await draftOrderStorage.clearIfCurrent(draftOrderId);
+          } catch {
+            // Local cleanup cannot change the confirmed server outcome.
+          }
+        },
+      );
     },
     ...options,
+    retry: false,
     onSettled: async (...args) => {
-      await queryClient.invalidateQueries({
-        queryKey: ['draft-order'],
-        exact: false,
-      });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['draft-order'], exact: false }),
+        queryClient.invalidateQueries({ queryKey: pendingOrderCompletionQuery(draftOrderId).queryKey, exact: true }),
+      ]);
 
       return options?.onSettled?.(...args);
     },

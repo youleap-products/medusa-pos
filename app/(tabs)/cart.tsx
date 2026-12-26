@@ -15,10 +15,11 @@ import { Prompt } from '@/components/ui/Prompt';
 import { QuantityPicker } from '@/components/ui/QuantityPicker';
 import { Text } from '@/components/ui/Text';
 import { useSettings } from '@/contexts/settings';
+import { currentCheckoutRecoveryQuery } from '@/utils/payment/order-completion-query';
 import { AdminOrderLineItem } from '@medusajs/types';
 import type { FlashListRef } from '@shopify/flash-list';
 import { FlashList, ListRenderItem } from '@shopify/flash-list';
-import { useIsMutating } from '@tanstack/react-query';
+import { useIsMutating, useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import * as React from 'react';
 import { Image, Pressable, View } from 'react-native';
@@ -92,6 +93,7 @@ const DraftOrderItem: React.FC<{
 export default function CartScreen() {
   const settings = useSettings();
   const draftOrder = useCurrentDraftOrder();
+  const checkoutRecovery = useQuery(currentCheckoutRecoveryQuery);
   const cancelDraftOrder = useCancelDraftOrder();
   const updateDraftOrderItem = useUpdateDraftOrderItem();
   const isUpdatingDraftOrder = useIsMutating({ mutationKey: ['draft-order'], exact: false });
@@ -120,9 +122,26 @@ export default function CartScreen() {
 
   const keyExtractor = React.useCallback((item: AdminOrderLineItem) => item.id, []);
 
+  if (checkoutRecovery.isPending || checkoutRecovery.isFetching) return <CartSkeleton />;
+
+  const recoveryDraftId = checkoutRecovery.data;
+  if (recoveryDraftId) {
+    return (
+      <Layout className="pb-6">
+        <Text className="text-4xl">Cart</Text>
+        <View className="flex-1 items-center justify-center gap-2">
+          <InfoBanner colorScheme="error">Check the previous payment before taking another payment.</InfoBanner>
+          <Button variant="outline" onPress={() => router.push(`/checkout/${recoveryDraftId}`)}>
+            Check payment status
+          </Button>
+        </View>
+      </Layout>
+    );
+  }
+
   if (draftOrder.isLoading || settings.isLoading) return <CartSkeleton />;
 
-  if (draftOrder.isError || settings.isError) {
+  if (checkoutRecovery.isError || draftOrder.isError || settings.isError) {
     return (
       <Layout className="pb-6">
         <Text className="text-4xl">Cart</Text>
@@ -131,7 +150,7 @@ export default function CartScreen() {
             Failed to load cart
           </InfoBanner>
           <Button
-            onPress={() => { draftOrder.refetch(); settings.refetch(); }}
+            onPress={() => { checkoutRecovery.refetch(); draftOrder.refetch(); settings.refetch(); }}
             isPending={draftOrder.isRefetching || settings.isRefetching}
             variant="outline"
           >

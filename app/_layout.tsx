@@ -8,6 +8,7 @@ import { AuthProvider, useAuthCtx } from '@/contexts/auth';
 import { useSettings } from '@/contexts/settings';
 import { useCaspitConfig } from '@/hooks/useCaspitConfig';
 import { useColorScheme } from '@/hooks/useColorScheme';
+import { shouldDehydrateCheckoutQuery } from '@/utils/payment/order-completion-query';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
 import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persister';
@@ -125,7 +126,13 @@ export default function RootLayout() {
 
   return (
     <SafeAreaProvider>
-      <PersistQueryClientProvider client={queryClient} persistOptions={{ persister: asyncStoragePersister }}>
+      <PersistQueryClientProvider
+        client={queryClient}
+        persistOptions={{
+          persister: asyncStoragePersister,
+          dehydrateOptions: { shouldDehydrateQuery: shouldDehydrateCheckoutQuery },
+        }}
+      >
         <AuthProvider>
           <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
             <SplashScreenController />
