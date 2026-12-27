@@ -6,7 +6,7 @@ import { TextField } from '@/components/form/TextField';
 import { CircleAlert } from '@/components/icons/circle-alert';
 import { InfoBanner } from '@/components/InfoBanner';
 import { SearchInput } from '@/components/SearchInput';
-import { Button } from '@/components/ui/Button';
+import { PosAction } from '@/components/pos/PosAction';
 import { Dialog } from '@/components/ui/Dialog';
 import { Text } from '@/components/ui/Text';
 import { clx } from '@/utils/clx';
@@ -29,14 +29,14 @@ const AddNewCustomerButton: React.FC<{ onNewCustomer: (customer: AdminCustomer) 
 
   return (
     <>
-      <Button
-        variant="outline"
+      <PosAction
+        tone="secondary"
         onPress={() => {
           setIsOpen(true);
         }}
       >
         Add New Customer
-      </Button>
+      </PosAction>
 
       <Dialog
         visible={isOpen}
@@ -223,7 +223,7 @@ export default function CustomerLookupScreen() {
   return (
     <Dialog
       visible={true}
-      title="Customer Lookup"
+      title="בחירת לקוח"
       onClose={() => router.back()}
       dismissOnOverlayPress={true}
       contentClassName="flex-shrink"
@@ -231,7 +231,7 @@ export default function CustomerLookupScreen() {
       <SearchInput
         value={searchQuery}
         onChangeText={setSearchQuery}
-        placeholder="Search customers..."
+        placeholder="חיפוש לקוחות…"
         className="mb-4"
       />
 
@@ -244,7 +244,7 @@ export default function CustomerLookupScreen() {
         }}
       />
 
-      <Button
+      <PosAction
         className="mb-4 mt-4"
         disabled={!selectedCustomerId}
         onPress={() => {
@@ -260,7 +260,7 @@ export default function CustomerLookupScreen() {
         }}
       >
         Select Customer
-      </Button>
+      </PosAction>
       <AddNewCustomerButton
         onNewCustomer={(customer) => {
           setSelectedCustomerId(customer.id);

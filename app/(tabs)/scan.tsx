@@ -3,7 +3,7 @@ import { useVariantLookup } from '@/api/hooks/products';
 import { X } from '@/components/icons/x';
 import { Zap } from '@/components/icons/zap';
 import { ZapOff } from '@/components/icons/zap-off';
-import { Button } from '@/components/ui/Button';
+import { PosAction } from '@/components/pos/PosAction';
 import { Text } from '@/components/ui/Text';
 import { useMedusaSdk } from '@/contexts/auth';
 import { useSettings } from '@/contexts/settings';
@@ -192,18 +192,18 @@ export default function ScanScreen() {
         </View>
         {cameraEnabled && <View className="h-44 w-52 rounded-3xl border-2 border-white bg-white/20" />}
         {permission && !permission.granted && (
-          <Button disabled={!permission.canAskAgain} onPress={() => void requestPermission()}>
+          <PosAction disabled={!permission.canAskAgain} onPress={() => void requestPermission()}>
             Enable camera
-          </Button>
+          </PosAction>
         )}
       </View>
 
-      <View className="max-h-[70%] gap-3 rounded-t-3xl bg-white p-4">
+      <View className="max-h-[70%] gap-3 rounded-t-3xl bg-white p-4" style={{ direction: 'rtl' }}>
         <View className="flex-row items-center gap-2">
           <TextInput
-            className="flex-1 rounded-xl border border-gray-200 px-3 py-3 text-black"
-            placeholder="Product name, SKU or barcode"
-            accessibilityLabel="Product name, SKU or barcode"
+            className="min-h-12 flex-1 rounded-xl border border-pos-border px-3 py-3 text-right text-pos-ink"
+            placeholder="שם מוצר, מק״ט או ברקוד"
+            accessibilityLabel="שם מוצר, מק״ט או ברקוד"
             value={input}
             editable={!busy && !inspectCart}
             autoCapitalize="none"
@@ -217,25 +217,25 @@ export default function ScanScreen() {
             }}
             onSubmitEditing={() => void findVariants(input, 'text')}
           />
-          <Button
+          <PosAction
             isPending={lookup.isPending}
             disabled={!input.trim() || busy || inspectCart}
             onPress={() => void findVariants(input, 'text')}
           >
-            Search
-          </Button>
+            חיפוש
+          </PosAction>
         </View>
         {feedback && <Text accessibilityLiveRegion="polite">{feedback}</Text>}
         {inspectCart && (
-          <Button
+          <PosAction
             onPress={() => {
               router.push('/cart');
               setInspectCart(false);
               setFeedback(null);
             }}
           >
-            Check cart
-          </Button>
+            בדיקת הסל
+          </PosAction>
         )}
         {result && (
           <View className="max-h-64 shrink gap-2">
@@ -244,7 +244,7 @@ export default function ScanScreen() {
             ) : (
               <>
                 <Text className="font-bold">
-                  {result.matches.length === 1 ? 'Confirm the variant' : 'Choose a variant'}
+                  {result.matches.length === 1 ? 'אישור וריאציה' : 'בחירת וריאציה'}
                 </Text>
                 <ScrollView keyboardShouldPersistTaps="handled">
                   {result.matches.map(({ variant }, index) => {
@@ -254,7 +254,7 @@ export default function ScanScreen() {
                     return (
                       <TouchableOpacity
                         key={variant.id}
-                        className={`rounded-lg border p-3 ${selectedId === variant.id ? 'border-black bg-gray-100' : 'border-gray-200'}`}
+                        className={`rounded-lg border p-3 ${selectedId === variant.id ? 'border-pos-primary bg-pos-selected' : 'border-pos-border'}`}
                         accessibilityRole="radio"
                         accessibilityState={{ selected: selectedId === variant.id }}
                         disabled={busy || ambiguous}
@@ -271,21 +271,21 @@ export default function ScanScreen() {
                     );
                   })}
                 </ScrollView>
-                <Button
+                <PosAction
                   isPending={checkingCart}
                   disabled={!selectedId || busy}
                   onPress={() => void addSelected()}
                 >
-                  Add one to cart
-                </Button>
+                  הוספת יחידה לסל
+                </PosAction>
               </>
             )}
           </View>
         )}
         {control && (
-          <Button variant="outline" onPress={toggleScanner}>
-            {cameraEnabled ? 'Scan ready · Pause' : result || feedback ? 'Scan another code' : 'Resume scanner'}
-          </Button>
+          <PosAction tone="secondary" onPress={toggleScanner}>
+            {cameraEnabled ? 'סריקה מוכנה · השהיה' : result || feedback ? 'סריקת קוד נוסף' : 'חידוש סריקה'}
+          </PosAction>
         )}
       </View>
     </SafeAreaView>

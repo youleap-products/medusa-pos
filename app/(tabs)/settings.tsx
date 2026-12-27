@@ -11,6 +11,8 @@ import { Text } from '@/components/ui/Text';
 import { useAuthCtx } from '@/contexts/auth';
 import { useClearSettings, useSettings } from '@/contexts/settings';
 import { useCaspitConfig } from '@/hooks/useCaspitConfig';
+import { usePosLayout } from '@/hooks/usePosLayout';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import React from 'react';
@@ -19,21 +21,15 @@ import { ScrollView, TouchableOpacity, useWindowDimensions, View } from 'react-n
 // ─── Layout constants ─────────────────────────────────────────────────────────
 
 const PADDING = 20;
-const GAP = 8;
-const COLS = 4;
-const TILE_HEIGHT_RATIO = 1.15;
+const GAP = 12;
 
 // ─── Per-tile color palette ───────────────────────────────────────────────────
 
+const neutral = { border: '#E6EBF1', bg: '#FFFFFF', iconBg: '#EDF3FF', icon: '#2663EB' };
+const danger = { border: '#F0D5D1', bg: '#FFFFFF', iconBg: '#FEF2F2', icon: '#B42318' };
 const C = {
-  profile:      { border: '#BFDBFE', bg: '#EFF6FF', iconBg: '#DBEAFE', icon: '#1D4ED8' },
-  logout:       { border: '#FED7AA', bg: '#FFF7ED', iconBg: '#FFEDD5', icon: '#C2410C' },
-  salesChannel: { border: '#DDD6FE', bg: '#F5F3FF', iconBg: '#EDE9FE', icon: '#6D28D9' },
-  region:       { border: '#99F6E4', bg: '#F0FDFA', iconBg: '#CCFBF1', icon: '#0F766E' },
-  stockLocation:{ border: '#BBF7D0', bg: '#F0FDF4', iconBg: '#DCFCE7', icon: '#15803D' },
-  terminal:     { border: '#FDE68A', bg: '#FFFBEB', iconBg: '#FEF3C7', icon: '#B45309' },
-  hardware:     { border: '#FBCFE8', bg: '#FDF2F8', iconBg: '#FCE7F3', icon: '#BE185D' },
-  reset:        { border: '#FECACA', bg: '#FEF2F2', iconBg: '#FEE2E2', icon: '#DC2626' },
+  profile: neutral, logout: danger, salesChannel: neutral, region: neutral,
+  stockLocation: neutral, terminal: neutral, hardware: neutral, reset: danger,
 };
 
 // ─── Tile ─────────────────────────────────────────────────────────────────────
@@ -43,13 +39,13 @@ interface TileProps {
   label: string;
   sublabel?: string;
   badge?: { text: string; variant: 'green' | 'yellow' | 'gray' };
-  onPress: () => void;
+  onPress?: () => void;
   colors: typeof C.profile;
   size: number;
 }
 
 function Tile({ icon, label, sublabel, badge, onPress, colors, size }: TileProps) {
-  const height = Math.round(size * TILE_HEIGHT_RATIO);
+  const height = 144;
 
   const badgeBg =
     badge?.variant === 'green' ? '#DCFCE7' :
@@ -61,21 +57,19 @@ function Tile({ icon, label, sublabel, badge, onPress, colors, size }: TileProps
   return (
     <TouchableOpacity
       onPress={onPress}
+      disabled={!onPress}
+      accessibilityRole={onPress ? "button" : undefined}
       activeOpacity={0.75}
       style={{
         width: size,
         height,
         borderRadius: 16,
-        borderWidth: 1.5,
+        borderWidth: 1,
         borderColor: colors.border,
         backgroundColor: colors.bg,
-        padding: 12,
+        padding: 16,
         justifyContent: 'space-between',
-        shadowColor: '#000',
-        shadowOpacity: 0.04,
-        shadowRadius: 4,
-        shadowOffset: { width: 0, height: 1 },
-        elevation: 1,
+        direction: 'rtl',
       }}
     >
       <View
@@ -92,11 +86,11 @@ function Tile({ icon, label, sublabel, badge, onPress, colors, size }: TileProps
       </View>
 
       <View>
-        <Text style={{ fontSize: 12, fontWeight: '600', color: '#111827' }} numberOfLines={1}>
+        <Text style={{ fontSize: 15, fontWeight: '600', color: '#18212F', textAlign: 'right' }} numberOfLines={1}>
           {label}
         </Text>
         {sublabel ? (
-          <Text style={{ fontSize: 10, color: '#9CA3AF', marginTop: 2 }} numberOfLines={1}>
+          <Text style={{ fontSize: 12, color: '#697586', marginTop: 4, textAlign: 'right' }} numberOfLines={1}>
             {sublabel}
           </Text>
         ) : null}
@@ -111,7 +105,7 @@ function Tile({ icon, label, sublabel, badge, onPress, colors, size }: TileProps
               backgroundColor: badgeBg,
             }}
           >
-            <Text style={{ fontSize: 9, fontWeight: '600', color: badgeText }}>
+            <Text style={{ fontSize: 11, fontWeight: '600', color: badgeText }}>
               {badge.text}
             </Text>
           </View>
@@ -125,7 +119,11 @@ function Tile({ icon, label, sublabel, badge, onPress, colors, size }: TileProps
 
 export default function SettingsScreen() {
   const { width: screenWidth } = useWindowDimensions();
-  const tileSize = Math.floor((screenWidth - PADDING * 2 - GAP * (COLS - 1)) / COLS);
+  const layout = usePosLayout();
+  const insets = useSafeAreaInsets();
+  const available = screenWidth - layout.railWidth - PADDING * 2 - insets.left - insets.right;
+  const columns = available >= 880 ? 4 : available >= 570 ? 3 : 2;
+  const tileSize = Math.min(260, Math.floor((available - GAP * (columns - 1)) / columns));
 
   const queryClient = useQueryClient();
   const auth = useAuthCtx();
@@ -146,29 +144,28 @@ export default function SettingsScreen() {
   return (
     <>
       <ScrollView
-        className="flex-1 bg-gray-50"
-        contentContainerStyle={{ padding: PADDING, paddingBottom: 40 }}
+        className="flex-1 bg-pos-canvas"
+        contentContainerStyle={{ padding: PADDING, paddingTop: PADDING + insets.top, paddingBottom: 40 + insets.bottom, paddingLeft: PADDING + insets.left, paddingRight: PADDING + insets.right, direction: 'rtl' }}
         showsVerticalScrollIndicator={false}
       >
-        <Text className="mb-6 text-3xl font-bold text-gray-900">Settings</Text>
+        <Text accessibilityRole="header" className="mb-6 text-right text-3xl font-bold text-pos-ink">הגדרות</Text>
 
         {/* ── Account ── */}
-        <Text className="mb-3 text-xs font-semibold uppercase tracking-widest text-gray-400">
-          Account
+        <Text className="mb-3 text-right text-lg font-semibold text-pos-ink">
+          חשבון
         </Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: GAP, marginBottom: 20 }}>
           <Tile
             icon={(c) => <UserRound size={18} color={c} />}
-            label="Profile"
+            label="פרופיל"
             sublabel={profileSublabel || '—'}
-            onPress={() => {}}
             colors={C.profile}
             size={tileSize}
           />
           <Tile
             icon={(c) => <LogOut size={18} color={c} />}
-            label="Log Out"
-            sublabel="Sign out"
+            label="התנתקות"
+            sublabel="יציאה מהמערכת"
             onPress={() => setIsLogoutPromptVisible(true)}
             colors={C.logout}
             size={tileSize}
@@ -176,13 +173,13 @@ export default function SettingsScreen() {
         </View>
 
         {/* ── Store Setup ── */}
-        <Text className="mb-3 text-xs font-semibold uppercase tracking-widest text-gray-400">
-          Store Setup
+        <Text className="mb-3 text-right text-lg font-semibold text-pos-ink">
+          הגדרות חנות
         </Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: GAP, marginBottom: 20 }}>
           <Tile
             icon={(c) => <Store size={18} color={c} />}
-            label="Sales Channel"
+            label="ערוץ מכירה"
             sublabel={settings.data?.sales_channel?.name ?? '—'}
             onPress={() => router.push('/settings/sales-channel')}
             colors={C.salesChannel}
@@ -190,7 +187,7 @@ export default function SettingsScreen() {
           />
           <Tile
             icon={(c) => <Globe size={18} color={c} />}
-            label="Region"
+            label="אזור"
             sublabel={settings.data?.region?.name ?? '—'}
             onPress={() => router.push('/settings/region')}
             colors={C.region}
@@ -198,7 +195,7 @@ export default function SettingsScreen() {
           />
           <Tile
             icon={(c) => <MapPin size={18} color={c} />}
-            label="Stock Location"
+            label="מחסן"
             sublabel={settings.data?.stock_location?.name ?? '—'}
             onPress={() => router.push('/settings/stock-location')}
             colors={C.stockLocation}
@@ -206,11 +203,11 @@ export default function SettingsScreen() {
           />
           <Tile
             icon={(c) => <Zap size={18} color={c} />}
-            label="Terminal"
-            sublabel={terminalId ?? 'Not configured'}
+            label="מסוף תשלום"
+            sublabel={terminalId ?? 'לא מוגדר'}
             badge={
               terminalId
-                ? { text: isVerified ? 'Verified' : 'Unverified', variant: isVerified ? 'green' : 'yellow' }
+                ? { text: isVerified ? 'מאומת' : 'לא מאומת', variant: isVerified ? 'green' : 'yellow' }
                 : undefined
             }
             onPress={() => router.push('/settings/terminal')}
@@ -220,14 +217,14 @@ export default function SettingsScreen() {
         </View>
 
         {/* ── Hardware ── */}
-        <Text className="mb-3 text-xs font-semibold uppercase tracking-widest text-gray-400">
-          Hardware
+        <Text className="mb-3 text-right text-lg font-semibold text-pos-ink">
+          ציוד קופה
         </Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: GAP, marginBottom: 20 }}>
           <Tile
             icon={(c) => <Truck size={18} color={c} />}
-            label="Hardware"
-            sublabel="Printer & cash drawer"
+            label="ציוד קופה"
+            sublabel="מדפסת ומגירת מזומן"
             onPress={() => router.push('/settings/hardware')}
             colors={C.hardware}
             size={tileSize}
@@ -235,8 +232,8 @@ export default function SettingsScreen() {
           {__DEV__ && (
             <Tile
               icon={(c) => <Store size={18} color={c} />}
-              label="Opening Shift"
-              sublabel="Development preview"
+              label="פתיחת משמרת"
+              sublabel="תצוגת פיתוח"
               onPress={() => router.push('/settings/opening-shift')}
               colors={C.hardware}
               size={tileSize}
@@ -245,14 +242,14 @@ export default function SettingsScreen() {
         </View>
 
         {/* ── Danger Zone ── */}
-        <Text className="mb-3 text-xs font-semibold uppercase tracking-widest text-gray-400">
-          Danger Zone
+        <Text className="mb-3 text-right text-lg font-semibold text-pos-ink">
+          פעולות רגישות
         </Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: GAP }}>
           <Tile
             icon={(c) => <RotateCcw size={18} color={c} />}
-            label="Reset Setup"
-            sublabel="Clear all store settings"
+            label="איפוס הגדרות"
+            sublabel="מחיקת הגדרות החנות"
             onPress={() => setIsResetPromptVisible(true)}
             colors={C.reset}
             size={tileSize}
@@ -268,9 +265,9 @@ export default function SettingsScreen() {
           await auth.logout();
         }}
         onClose={() => setIsLogoutPromptVisible(false)}
-        submitText="Log Out"
-        cancelText="Cancel"
-        title="Are you sure you want to log out?"
+        submitText="התנתקות"
+        cancelText="ביטול"
+        title="האם להתנתק מהמערכת?"
         visible={isLogoutPromptVisible}
         showCloseButton={false}
         dismissOnOverlayPress={false}
@@ -282,9 +279,9 @@ export default function SettingsScreen() {
           clearSettings.mutate();
         }}
         onClose={() => setIsResetPromptVisible(false)}
-        submitText="Reset"
-        cancelText="Cancel"
-        title="Reset all store settings?"
+        submitText="איפוס"
+        cancelText="ביטול"
+        title="האם לאפס את כל הגדרות החנות?"
         visible={isResetPromptVisible}
         showCloseButton={false}
         dismissOnOverlayPress={false}
