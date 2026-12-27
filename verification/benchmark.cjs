@@ -6,7 +6,9 @@ const os = require('node:os')
 const { performance } = require('node:perf_hooks')
 const { DatabaseSync } = require('node:sqlite')
 
-const [enginePath, scratch] = process.argv.slice(2)
+const [enginePath, scratch, storage = 'plain'] = process.argv.slice(2)
+const encrypted = storage === 'sqlcipher'
+const key = require('node:crypto').randomBytes(32)
 const { createEngine } = require(path.resolve(enginePath))
 const database = path.join(scratch, 'benchmark.sqlite')
 const variants = 100000
@@ -20,19 +22,26 @@ async function time(fn) {
   return {ms:performance.now()-start,result}
 }
 const p95 = samples => Number(samples.toSorted((a,b)=>a-b)[Math.ceil(samples.length*.95)-1].toFixed(3))
-function open() {
-  const native=new DatabaseSync(database)
-  native.exec('PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;')
-  return { native, engine:createEngine({
-    run:async(sql,args=[])=>native.prepare(sql).run(...args),
-    get:async(sql,args=[])=>native.prepare(sql).get(...args),
-    all:async(sql,args=[])=>native.prepare(sql).all(...args),
-    exec:async(sql)=>native.exec(sql),
-    close:async()=>native.close()
-  },{now:()=>now}) }
+async function open() {
+  let db
+  if (encrypted) {
+    const { openEncryptedDb } = require(path.join(path.dirname(path.resolve(enginePath)), 'db.cjs'))
+    db = await openEncryptedDb(database, key, { create: !fs.existsSync(database) })
+  } else {
+    const native=new DatabaseSync(database)
+    native.exec('PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;')
+    db = {
+      run:async(sql,args=[])=>native.prepare(sql).run(...args),
+      get:async(sql,args=[])=>native.prepare(sql).get(...args),
+      all:async(sql,args=[])=>native.prepare(sql).all(...args),
+      exec:async(sql)=>native.exec(sql),
+      close:async()=>native.close()
+    }
+  }
+  return { db, engine:createEngine(db,{now:()=>now}) }
 }
 async function main(){
-  let current=open()
+  let current=await open()
   const scanTimes=[],commitTimes=[],lookupTimes=[],engineRestartTimes=[]
   try {
     await current.engine.init()
@@ -47,10 +56,9 @@ async function main(){
     const installation=await time(()=>current.engine.provision(snapshot))
     await current.engine.unlock('demo-grant')
     await current.engine.openShift(10000)
-    const statement=current.native.prepare('SELECT id FROM offline_variant WHERE barcode=?')
     for(let i=0;i<110;i++){
       const index=(i*9973)%variants
-      const lookup=await time(()=>statement.get(barcode(index)))
+      const lookup=await time(()=>current.db.get('SELECT id FROM offline_variant WHERE barcode=?',[barcode(index)]))
       assert.equal(lookup.result.id,'item-'+index)
       const added=await time(()=>current.engine.scan(barcode(index)))
       assert.equal(added.result.cart.totalAgorot,12345)
@@ -65,25 +73,25 @@ async function main(){
       assert.equal(paid.result.receipt.totalAgorot,12345)
       if(i>=5)commitTimes.push(paid.ms)
     }
-    for(let i=0;i<7;i++){
+    for(let i=0;i<22;i++){
       await current.engine.close()
       const restarted=await time(async()=>{
-        current=open()
+        current=await open()
         await current.engine.init()
         return current.engine.unlock('demo-grant')
       })
       assert.equal(restarted.result.pendingCount,45)
-      engineRestartTimes.push(restarted.ms)
+      if(i>=2)engineRestartTimes.push(restarted.ms)
     }
     const emitted={
       mode:'synthetic',platform:process.platform,arch:process.arch,node:process.version,
-      cpu:os.cpus()[0]?.model,storage:'disposable SQLite WAL synchronous FULL',variants,
+      cpu:os.cpus()[0]?.model,storage:encrypted?'disposable SQLCipher database, native binding':'disposable SQLite WAL synchronous FULL',variants,
       snapshot_install_ms:Number(installation.ms.toFixed(2)),
       samples:{indexed_barcode_lookup:lookupTimes.length,basket_add:scanTimes.length,
         local_commit:commitTimes.length,engine_reopen_and_unlock:engineRestartTimes.length},
       p95_ms:{indexed_barcode_lookup:p95(lookupTimes),basket_add:p95(scanTimes),
         local_commit:p95(commitTimes),engine_reopen_and_unlock:p95(engineRestartTimes)},
-      scope:'Indexed SQL lookup, service calls and DB reopen in a Linux process. No UI, network, encrypted binding or pilot device.'
+      scope:'Indexed SQL lookup, service calls and DB reopen in a Linux process. No UI, network or pilot device.'
     }
     process.stdout.write(JSON.stringify(emitted,null,2)+'\n')
   } finally {

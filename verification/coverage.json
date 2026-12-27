@@ -1,0 +1,1860 @@
+{
+ "about": "Feature map. Statuses are computed from evidence by coverage_map.py and are never typed here.",
+ "features": [
+  {
+   "id": "CAT-01",
+   "area": "קטלוג וסריקה",
+   "name": "רשימת מוצרים וחיפוש",
+   "requirements": [
+    "PLAN-P0"
+   ],
+   "scenarios": [
+    "POS-FLOW-01"
+   ],
+   "surface": [
+    "app/(tabs)/products.tsx"
+   ],
+   "user_path": "מוצרים > חיפוש לפי שם",
+   "preconditions": "תחנת דמה, נתונים סינתטיים",
+   "expected": "מוצר בערוץ ובמיקום מופיע עם מחיר נכון",
+   "checks": [],
+   "groups": [
+    "browser-suite"
+   ],
+   "tests": [
+    "utils/catalog/__tests__/variant-lookup.test.ts"
+   ],
+   "missing": "קטלוג גדול במסך המקוון, דפדוף, ריבוי ערוצים",
+   "next": "ערכת קטלוג סינתטית של אלפי מוצרים ב־Medusa הזמני"
+  },
+  {
+   "id": "CAT-02",
+   "area": "קטלוג וסריקה",
+   "name": "סריקה או הקלדת ברקוד",
+   "requirements": [
+    "POS-07"
+   ],
+   "scenarios": [
+    "POS-FLOW-01"
+   ],
+   "surface": [
+    "app/(tabs)/scan.tsx"
+   ],
+   "user_path": "סריקה > קוד > בחירת וריאנט > הוספה",
+   "preconditions": "משמרת פתוחה, עובד מחובר",
+   "expected": "קוד מוכר מוסיף יחידה אחת לאחר אישור, קוד לא מוכר לא משנה סל",
+   "checks": [
+    "WEB-02",
+    "WEB-03",
+    "ELEC-02"
+   ],
+   "groups": [
+    "browser-suite"
+   ],
+   "tests": [
+    "utils/catalog/__tests__/scan-cart.test.ts",
+    "utils/catalog/__tests__/scanner-control.test.ts",
+    "utils/catalog/__tests__/demo-hid.test.ts"
+   ],
+   "missing": "מצלמה, סורק פיזי, ברקוד דו־משמעי במסך",
+   "next": "סורק USB ומצלמה בסביבת QA"
+  },
+  {
+   "id": "CAT-03",
+   "area": "קטלוג וסריקה",
+   "name": "פרטי מוצר ובחירת אפשרויות",
+   "requirements": [
+    "POS-07"
+   ],
+   "scenarios": [
+    "POS-FLOW-01"
+   ],
+   "surface": [
+    "app/product-details.tsx"
+   ],
+   "user_path": "מוצרים > מוצר > מידה וצבע > הוספה",
+   "preconditions": "תחנת דמה, נתונים סינתטיים",
+   "expected": "רק וריאנט יחיד ומלא נכנס לסל",
+   "checks": [],
+   "groups": [],
+   "tests": [
+    "utils/inventory/__tests__/location-stock.test.ts"
+   ],
+   "missing": "מסלול דפדפן עם כמה וריאנטים. נתוני הדמה כוללים וריאנט אחד",
+   "next": "הוספת מוצר עם מידות לנתוני practice"
+  },
+  {
+   "id": "CAT-04",
+   "area": "קטלוג וסריקה",
+   "name": "איתור מוצר לפי שם באופליין",
+   "requirements": [
+    "PLAN-P0"
+   ],
+   "scenarios": [
+    "POS-OFF-05"
+   ],
+   "surface": [
+    "desktop/offline/index.html"
+   ],
+   "user_path": "קופה מקומית > חיפוש",
+   "preconditions": "קופה משויכת, קטלוג מקומי, ללא רשת",
+   "expected": "כל מוצר בקטלוג המקומי ניתן לאיתור",
+   "checks": [
+    "OFF-05.3"
+   ],
+   "groups": [
+    "offline-engine"
+   ],
+   "tests": [],
+   "missing": "חיפוש מול כל הקטלוג",
+   "next": "תיקון החיפוש במנוע"
+  },
+  {
+   "id": "CAT-05",
+   "area": "קטלוג וסריקה",
+   "name": "החלפת גרסת קטלוג בזמן סל",
+   "requirements": [
+    "PLAN-P0"
+   ],
+   "scenarios": [
+    "POS-OFF-05"
+   ],
+   "surface": [
+    "desktop/offline/engine.cjs"
+   ],
+   "user_path": "סנכרון ברקע בזמן מכירה",
+   "preconditions": "קופה משויכת, קטלוג מקומי, ללא רשת",
+   "expected": "הסל שומר מחיר, גרסה פגומה לא מחליפה גרסה תקינה",
+   "checks": [
+    "OFF-05.1"
+   ],
+   "groups": [
+    "offline-engine",
+    "offline-sync"
+   ],
+   "tests": [],
+   "missing": "מקור קטלוג אמיתי",
+   "next": "Medusa QA"
+  },
+  {
+   "id": "CAT-06",
+   "area": "קטלוג וסריקה",
+   "name": "ייבוא מוצר ממקור לתרגול",
+   "requirements": [
+    "OFF-09"
+   ],
+   "scenarios": [
+    "POS-OFF-09"
+   ],
+   "surface": [
+    "practice/gateway/catalog-bridge.cjs"
+   ],
+   "user_path": "מוצרים > מקור מוצרים > התחברות",
+   "preconditions": "מצב fixture בלבד",
+   "expected": "קריאה בלבד מהמקור, מכירה מקומית",
+   "checks": [],
+   "groups": [
+    "practice",
+    "browser-suite"
+   ],
+   "tests": [
+    "utils/catalog/__tests__/migration-practice.test.ts"
+   ],
+   "missing": "מקור אמיתי. החיבור אסור לפי ההנחיה",
+   "next": "אישור לסביבת Medusa QA"
+  },
+  {
+   "id": "EMP-A",
+   "area": "עובדים",
+   "name": "שיוך קופה לסניף ולמכשיר",
+   "requirements": [
+    "PLAN-P0"
+   ],
+   "scenarios": [
+    "POS-EMP-01"
+   ],
+   "surface": [
+    "desktop/offline/engine.cjs"
+   ],
+   "user_path": "הפעלה ראשונה > שיוך",
+   "preconditions": "התקנה חדשה",
+   "expected": "קופה לא משויכת לא מוכרת, נתוני עמדה אחרת נדחים",
+   "checks": [
+    "EMP-01.1",
+    "ELEC-01"
+   ],
+   "groups": [
+    "encrypted-storage"
+   ],
+   "tests": [],
+   "missing": "קוד חד־פעמי מוגבל בזמן ובשימוש, מסך שיוך",
+   "next": "מימוש שירות זהויות"
+  },
+  {
+   "id": "EMP-B",
+   "area": "עובדים",
+   "name": "כניסת עובד עם PIN מול השרת",
+   "requirements": [
+    "POS-05",
+    "PLAN-P0"
+   ],
+   "scenarios": [
+    "POS-EMP-02"
+   ],
+   "surface": [
+    "demo/cashier-server.mjs",
+    "app/login.tsx"
+   ],
+   "user_path": "כניסה > PIN",
+   "preconditions": "קופה משויכת, רשת זמינה",
+   "expected": "רק עובד הסניף נכנס, חמש טעויות נועלות ל־30 שניות",
+   "checks": [
+    "EMP-02.1",
+    "EMP-02.2",
+    "WEB-07"
+   ],
+   "groups": [
+    "identity"
+   ],
+   "tests": [],
+   "missing": "מסך PIN באפליקציה, עובדים אמיתיים בשירות זהויות",
+   "next": "שירות זהויות ל־QA"
+  },
+  {
+   "id": "EMP-C",
+   "area": "עובדים",
+   "name": "כניסת עובד באופליין",
+   "requirements": [
+    "PLAN-P0"
+   ],
+   "scenarios": [
+    "POS-EMP-03"
+   ],
+   "surface": [
+    "desktop/offline/ipc.cjs",
+    "desktop/offline/index.html"
+   ],
+   "user_path": "הפעלה ללא רשת > כניסה",
+   "preconditions": "קופה משויכת, קטלוג מקומי, ללא רשת",
+   "expected": "עובד מאושר מזדהה ב־PIN אישי, עובד לא מאושר נחסם",
+   "checks": [
+    "EMP-03.2",
+    "EMP-03.3"
+   ],
+   "groups": [
+    "offline-engine"
+   ],
+   "tests": [],
+   "missing": "PIN בקופה המקומית",
+   "next": "הוספת PIN למסלול המקומי"
+  },
+  {
+   "id": "EMP-D",
+   "area": "עובדים",
+   "name": "פקיעת הרשאה וחידושה",
+   "requirements": [
+    "PLAN-P0"
+   ],
+   "scenarios": [
+    "POS-EMP-03"
+   ],
+   "surface": [
+    "desktop/offline/engine.cjs"
+   ],
+   "user_path": "מכירה מעבר לתוקף",
+   "preconditions": "קופה משויכת, קטלוג מקומי, ללא רשת",
+   "expected": "מכירה חדשה נחסמת, ניסיון מוכן מושלם פעם אחת אחרי חידוש",
+   "checks": [
+    "EMP-03.1"
+   ],
+   "groups": [
+    "offline-engine"
+   ],
+   "tests": [],
+   "missing": "הודעה וחידוש דרך המסך",
+   "next": "מסלול Electron עם שרת הרשאות מדומה"
+  },
+  {
+   "id": "EMP-E",
+   "area": "עובדים",
+   "name": "החלפת עובד",
+   "requirements": [
+    "POS-05"
+   ],
+   "scenarios": [
+    "POS-EMP-04"
+   ],
+   "surface": [
+    "desktop/offline/engine.cjs"
+   ],
+   "user_path": "סגירת משמרת > עובד חדש",
+   "preconditions": "קופה משויכת, קטלוג מקומי, ללא רשת",
+   "expected": "אין החלפה באמצע משמרת, כל מכירה רשומה על העובד שלה",
+   "checks": [
+    "EMP-04.2"
+   ],
+   "groups": [
+    "offline-engine"
+   ],
+   "tests": [],
+   "missing": "החלפת עובד במסך ובאפליקציה המקוונת",
+   "next": "מסך החלפת עובד"
+  },
+  {
+   "id": "EMP-F",
+   "area": "עובדים",
+   "name": "ביטול הרשאה עם חזרת הרשת",
+   "requirements": [
+    "PLAN-P0"
+   ],
+   "scenarios": [
+    "POS-EMP-04"
+   ],
+   "surface": [
+    "desktop/offline/sync.cjs"
+   ],
+   "user_path": "ביטול בשרת > חזרת רשת",
+   "preconditions": "עובד עם משמרת פתוחה",
+   "expected": "הפעולה הבאה נחסמת",
+   "checks": [
+    "EMP-04.1"
+   ],
+   "groups": [
+    "offline-sync"
+   ],
+   "tests": [],
+   "missing": "חסימת מכירה אחרי ביטול",
+   "next": "תיקון במנוע ובסנכרון"
+  },
+  {
+   "id": "EMP-G",
+   "area": "עובדים",
+   "name": "אישור מנהל לפעולה חריגה",
+   "requirements": [
+    "POS-11"
+   ],
+   "scenarios": [
+    "POS-EMP-05"
+   ],
+   "surface": [
+    "components/lab/ManagerRemoval.tsx",
+    "demo/shift-ledger.mjs"
+   ],
+   "user_path": "הסרת כרטיס או תנועת מזומן > אישור",
+   "preconditions": "קופאי מחובר, מנהל בסניף",
+   "expected": "אישור לפעולה ולסכום אחד, ביומן שני השמות",
+   "checks": [
+    "EMP-05.1",
+    "WEB-06"
+   ],
+   "groups": [
+    "identity",
+    "practice"
+   ],
+   "tests": [
+    "utils/shifts/__tests__/pilotShift.test.ts"
+   ],
+   "missing": "מנהל אמיתי עם זהות נפרדת. במסך ה־PIN לדמו מוצג",
+   "next": "שירות זהויות ל־QA"
+  },
+  {
+   "id": "EMP-H",
+   "area": "עובדים",
+   "name": "גישה מעובד או מסניף אחר",
+   "requirements": [
+    "POS-05"
+   ],
+   "scenarios": [
+    "POS-EMP-02"
+   ],
+   "surface": [
+    "practice/medusa/src/api"
+   ],
+   "user_path": "פנייה ישירה ל־API",
+   "preconditions": "משמרת פתוחה אצל עובד אחר",
+   "expected": "נדחה גם ללא מסך",
+   "checks": [
+    "EMP-02.1",
+    "WEB-07"
+   ],
+   "groups": [
+    "identity",
+    "practice"
+   ],
+   "tests": [],
+   "missing": "כל הנתיבים. נבדקו משמרת, אישור מזומן ומסירה",
+   "next": "סריקת הרשאות מלאה ב־Medusa QA"
+  },
+  {
+   "id": "SHF-01",
+   "area": "משמרת",
+   "name": "פתיחת משמרת",
+   "requirements": [
+    "POS-06"
+   ],
+   "scenarios": [
+    "POS-FLOW-02"
+   ],
+   "surface": [
+    "components/DemoShiftPanel.tsx",
+    "desktop/offline/index.html"
+   ],
+   "user_path": "הגדרות > סכום פתיחה > אישור",
+   "preconditions": "עובד מחובר, אין משמרת",
+   "expected": "לחיצה כפולה פותחת משמרת אחת",
+   "checks": [
+    "WEB-01",
+    "ELEC-02"
+   ],
+   "groups": [
+    "checkout-documents"
+   ],
+   "tests": [
+    "utils/shifts/__tests__/demo-shift.test.ts",
+    "utils/shifts/__tests__/opening-balance.test.ts"
+   ],
+   "missing": "",
+   "next": ""
+  },
+  {
+   "id": "SHF-02",
+   "area": "משמרת",
+   "name": "מכירה ללא משמרת פתוחה",
+   "requirements": [
+    "POS-06"
+   ],
+   "scenarios": [
+    "POS-FLOW-05"
+   ],
+   "surface": [
+    "app/(tabs)/cart.tsx"
+   ],
+   "user_path": "סל > תשלום",
+   "preconditions": "משמרת סגורה",
+   "expected": "אין מעבר לתשלום",
+   "checks": [
+    "WEB-09"
+   ],
+   "groups": [
+    "practice"
+   ],
+   "tests": [],
+   "missing": "פנייה ישירה לשרת אחרי Z",
+   "next": "בדיקת API מול המשמרת הסגורה"
+  },
+  {
+   "id": "SHF-03",
+   "area": "משמרת",
+   "name": "דוח X, ספירה וסגירת Z",
+   "requirements": [
+    "POS-14"
+   ],
+   "scenarios": [
+    "POS-FLOW-05"
+   ],
+   "surface": [
+    "components/DemoShiftPanel.tsx",
+    "demo/shift-ledger.mjs"
+   ],
+   "user_path": "הגדרות > X > ספירה > סגירה",
+   "preconditions": "משמרת פתוחה, עובד מחובר",
+   "expected": "X תואם ליומן ולא סוגר, Z נרשם פעם אחת",
+   "checks": [
+    "WEB-08",
+    "ELEC-05"
+   ],
+   "groups": [
+    "checkout-documents"
+   ],
+   "tests": [
+    "utils/shifts/__tests__/pilotShift.test.ts",
+    "utils/shifts/__tests__/demo-history.test.ts"
+   ],
+   "missing": "אירועים לא מסונכרנים בדוח, Z פיסקלי",
+   "next": "החלטת מוצר על הדוח המרכזי"
+  },
+  {
+   "id": "SHF-04",
+   "area": "משמרת",
+   "name": "פער ספירה עם סיבה",
+   "requirements": [
+    "POS-14"
+   ],
+   "scenarios": [
+    "POS-FLOW-05"
+   ],
+   "surface": [
+    "components/DemoShiftPanel.tsx",
+    "desktop/offline/index.html"
+   ],
+   "user_path": "ספירה שונה > סיבה > רישום",
+   "preconditions": "משמרת פתוחה, עובד מחובר",
+   "expected": "פער מוצג ונשמר עם סיבה",
+   "checks": [
+    "ELEC-05"
+   ],
+   "groups": [
+    "checkout-documents"
+   ],
+   "tests": [
+    "utils/shifts/__tests__/demo-shift.test.ts"
+   ],
+   "missing": "מסלול הסיבה בדפדפן. בקופה המקומית אין סיבה לפער",
+   "next": "בדיקת דפדפן לפער ספירה"
+  },
+  {
+   "id": "SHF-05",
+   "area": "משמרת",
+   "name": "הפקדה ומשיכת מזומן",
+   "requirements": [
+    "POS-14",
+    "POS-11"
+   ],
+   "scenarios": [
+    "POS-EMP-05"
+   ],
+   "surface": [
+    "components/pilot/RegisterShift.tsx",
+    "demo/shift-ledger.mjs"
+   ],
+   "user_path": "משמרת > תנועת מזומן > קוד מנהל",
+   "preconditions": "משמרת פתוחה, עובד מחובר",
+   "expected": "נרשם פעם אחת עם אישור מנהל",
+   "checks": [
+    "EMP-05.1"
+   ],
+   "groups": [
+    "checkout-documents",
+    "identity"
+   ],
+   "tests": [],
+   "missing": "המסך עצמו",
+   "next": "בדיקת דפדפן מול קופת הדמו"
+  },
+  {
+   "id": "CRT-01",
+   "area": "סל",
+   "name": "הוספה, כמות והסרה",
+   "requirements": [
+    "POS-07"
+   ],
+   "scenarios": [
+    "POS-FLOW-02"
+   ],
+   "surface": [
+    "app/(tabs)/cart.tsx"
+   ],
+   "user_path": "סל > שינוי כמות",
+   "preconditions": "משמרת פתוחה, עובד מחובר",
+   "expected": "כמות וסכום תואמים לשרת",
+   "checks": [
+    "WEB-03",
+    "ELEC-02"
+   ],
+   "groups": [
+    "browser-suite",
+    "checkout-documents"
+   ],
+   "tests": [
+    "utils/catalog/__tests__/scan-cart.test.ts"
+   ],
+   "missing": "שינוי כמות והסרה במסך עם אימות במסד",
+   "next": "הרחבת מסלול הדפדפן"
+  },
+  {
+   "id": "CRT-02",
+   "area": "סל",
+   "name": "לקוח, מבצע והנחה",
+   "requirements": [
+    "POS-08"
+   ],
+   "scenarios": [
+    "POS-FLOW-02"
+   ],
+   "surface": [
+    "app/customer-lookup.tsx",
+    "app/checkout/[draftOrderId].tsx"
+   ],
+   "user_path": "תשלום > לקוח > קוד מבצע",
+   "preconditions": "תחנת דמה, נתונים סינתטיים",
+   "expected": "הסרת לקוח מסירה הטבה, אין כפל אסור",
+   "checks": [],
+   "groups": [],
+   "tests": [
+    "utils/payment/__tests__/source-price.test.ts"
+   ],
+   "missing": "מבצעים במסך. בחירת לקוח נבדקה רק כחלק מהמכירה",
+   "next": "מבצע סינתטי בנתוני practice"
+  },
+  {
+   "id": "CRT-03",
+   "area": "סל",
+   "name": "שמירת סל אחרי קריסה",
+   "requirements": [
+    "PLAN-P0"
+   ],
+   "scenarios": [
+    "POS-OFF-03"
+   ],
+   "surface": [
+    "desktop/offline/engine.cjs"
+   ],
+   "user_path": "סל > סגירה פתאומית > הפעלה",
+   "preconditions": "קופה משויכת, קטלוג מקומי, ללא רשת",
+   "expected": "הסל והתשלום המוכן חוזרים",
+   "checks": [
+    "ELEC-03",
+    "OFF-03.1"
+   ],
+   "groups": [
+    "offline-crash",
+    "offline-engine",
+    "encrypted-storage"
+   ],
+   "tests": [],
+   "missing": "ניתוק חשמל פיזי",
+   "next": "מכשיר QA"
+  },
+  {
+   "id": "CRT-04",
+   "area": "סל",
+   "name": "סל מקיוסק, מאתר או מנייד",
+   "requirements": [
+    "POS-13",
+    "POS-18",
+    "POS-20"
+   ],
+   "scenarios": [
+    "POS-FLOW-06"
+   ],
+   "surface": [
+    "components/lab/HandoffPanel.tsx",
+    "components/lab/SitePanel.tsx"
+   ],
+   "user_path": "קיוסק > מספר > קופה > תשלום",
+   "preconditions": "תחנת דמה, נתונים סינתטיים",
+   "expected": "הפריטים נשמרים, תשלום אחד סוגר את כל הנתיבים",
+   "checks": [],
+   "groups": [
+    "practice"
+   ],
+   "tests": [
+    "utils/payment/__tests__/pilotMultiLane.test.ts"
+   ],
+   "missing": "מסלול דפדפן מקצה לקצה, מירוץ בין מסכים",
+   "next": "מסלול דפדפן בשתי חלונות"
+  },
+  {
+   "id": "CRT-05",
+   "area": "סל",
+   "name": "טיוטה מסוכן מכירות",
+   "requirements": [
+    "AGT-02"
+   ],
+   "scenarios": [
+    "POS-AGT-02"
+   ],
+   "surface": [
+    "—"
+   ],
+   "user_path": "סוכן > טיוטה > אישור קופאי",
+   "preconditions": "הרשאת סוכן לסניף",
+   "expected": "הסוכן לא מבצע פעולה כספית",
+   "checks": [],
+   "groups": [],
+   "tests": [],
+   "missing": "לא נמצא מימוש",
+   "next": "מימוש ואישור מפעיל"
+  },
+  {
+   "id": "TAX-01",
+   "area": "מס",
+   "name": "מחיר, מס וסה״כ",
+   "requirements": [
+    "POS-08"
+   ],
+   "scenarios": [
+    "POS-FLOW-02"
+   ],
+   "surface": [
+    "components/SourcePrice.tsx"
+   ],
+   "user_path": "סל > סיכום",
+   "preconditions": "תחנת דמה, נתונים סינתטיים",
+   "expected": "סכום הקופה זהה לשרת, מס מוצג בנפרד",
+   "checks": [],
+   "groups": [
+    "browser-suite"
+   ],
+   "tests": [
+    "utils/payment/__tests__/source-price.test.ts",
+    "utils/payment/__tests__/tender-total.test.ts"
+   ],
+   "missing": "שיעור מס שונה מאפס מקצה לקצה. המוצר הסינתטי נמכר עם מס 0. הקופה המקומית לא מחשבת מס",
+   "next": "אזור עם מע״מ סינתטי והחלטה על מס באופליין"
+  },
+  {
+   "id": "PAY-01",
+   "area": "תשלום",
+   "name": "מזומן באופליין",
+   "requirements": [
+    "PLAN-P0"
+   ],
+   "scenarios": [
+    "POS-OFF-01"
+   ],
+   "surface": [
+    "desktop/offline/index.html"
+   ],
+   "user_path": "סריקה > מזומן > אישור",
+   "preconditions": "קופה משויכת, קטלוג מקומי, ללא רשת",
+   "expected": "מכירה אחת עם תשלום, מסמך, מלאי ואירוע סנכרון",
+   "checks": [
+    "OFF-01.1",
+    "ELEC-02",
+    "ELEC-04"
+   ],
+   "groups": [
+    "offline-engine",
+    "desktop-shell"
+   ],
+   "tests": [],
+   "missing": "Windows, Android ומגירה",
+   "next": "מכשירי QA"
+  },
+  {
+   "id": "PAY-02",
+   "area": "תשלום",
+   "name": "תשלום מפוצל",
+   "requirements": [
+    "POS-03"
+   ],
+   "scenarios": [
+    "POS-FLOW-02"
+   ],
+   "surface": [
+    "app/checkout/[draftOrderId].tsx"
+   ],
+   "user_path": "מזומן + כרטיס > השלמה",
+   "preconditions": "משמרת פתוחה, עובד מחובר",
+   "expected": "הזמנה אחת, גבייה אחת, חלקים תואמים",
+   "checks": [
+    "WEB-03"
+   ],
+   "groups": [
+    "browser-suite",
+    "checkout-documents"
+   ],
+   "tests": [
+    "utils/payment/__tests__/checkout-journal.test.ts"
+   ],
+   "missing": "מסוף אמיתי",
+   "next": "סביבת ספק מאושרת"
+  },
+  {
+   "id": "PAY-03",
+   "area": "תשלום",
+   "name": "אובדן תשובה אחרי גבייה",
+   "requirements": [
+    "POS-01",
+    "POS-03"
+   ],
+   "scenarios": [
+    "POS-OFF-04"
+   ],
+   "surface": [
+    "components/lab/DemoCapture.tsx"
+   ],
+   "user_path": "תשלום > ניתוק > הזמנות > השלמה",
+   "preconditions": "משמרת פתוחה, עובד מחובר",
+   "expected": "אין חיוב שני, ההזמנה המקורית מושלמת",
+   "checks": [
+    "WEB-21"
+   ],
+   "groups": [
+    "offline-crash",
+    "payment-services"
+   ],
+   "tests": [
+    "utils/payment/__tests__/attempts.test.ts",
+    "utils/payment/__tests__/order-completion.test.ts",
+    "utils/payment/__tests__/demo-capture.test.ts"
+   ],
+   "missing": "בירור מול ספק אמיתי",
+   "next": "סביבת ספק מאושרת"
+  },
+  {
+   "id": "PAY-04",
+   "area": "תשלום",
+   "name": "טעינה מחדש אחרי תשלום חלקי",
+   "requirements": [
+    "POS-03"
+   ],
+   "scenarios": [
+    "POS-OFF-03"
+   ],
+   "surface": [
+    "app/checkout/[draftOrderId].tsx",
+    "components/DemoReviewPanel.tsx"
+   ],
+   "user_path": "תשלום חלקי > טעינה מחדש",
+   "preconditions": "משמרת פתוחה, עובד מחובר",
+   "expected": "המכירה ממשיכה עם התשלום שאושר",
+   "checks": [
+    "WEB-20"
+   ],
+   "groups": [],
+   "tests": [
+    "utils/payment/__tests__/demo-review.test.ts"
+   ],
+   "missing": "המשך או ביטול מהמסך",
+   "next": "תיקון מסלול השחזור"
+  },
+  {
+   "id": "PAY-05",
+   "area": "תשלום",
+   "name": "תשלום בכרטיס מול מסוף",
+   "requirements": [
+    "POS-01",
+    "POS-02"
+   ],
+   "scenarios": [
+    "POS-OFF-04"
+   ],
+   "surface": [
+    "utils/payment/PaymentProvider.ts",
+    "server/hyp.mjs"
+   ],
+   "user_path": "כרטיס > מסוף > אישור",
+   "preconditions": "מסוף משויך",
+   "expected": "ניסיון אחד לכל מזהה, תוצאה לא ודאית חוסמת",
+   "checks": [],
+   "groups": [
+    "payment-services"
+   ],
+   "tests": [
+    "utils/payment/__tests__/CaspitAdapter.test.ts",
+    "utils/payment/__tests__/safety.test.ts",
+    "utils/payment/__tests__/terminal-setup.test.ts",
+    "utils/payment/__tests__/terminal-verification.test.ts"
+   ],
+   "missing": "מסוף, HYP ושב״א. אסור לפי ההנחיה",
+   "next": "אישור ספק וסביבת sandbox"
+  },
+  {
+   "id": "PAY-06",
+   "area": "תשלום",
+   "name": "הסרת חלק תשלום",
+   "requirements": [
+    "POS-04"
+   ],
+   "scenarios": [
+    "POS-EMP-05"
+   ],
+   "surface": [
+    "components/lab/ManagerRemoval.tsx"
+   ],
+   "user_path": "תשלום > הסרה > מנהל",
+   "preconditions": "חלק כרטיס רשום",
+   "expected": "בכשל החלק נשאר, באישור יורד רק הוא",
+   "checks": [
+    "WEB-06"
+   ],
+   "groups": [
+    "practice"
+   ],
+   "tests": [],
+   "missing": "ביטול במסוף אמיתי",
+   "next": "סביבת ספק מאושרת"
+  },
+  {
+   "id": "PAY-07",
+   "area": "תשלום",
+   "name": "תצוגת טיפ",
+   "requirements": [
+    "PLAN"
+   ],
+   "scenarios": [
+    "POS-FLOW-02"
+   ],
+   "surface": [
+    "app/checkout/[draftOrderId].tsx"
+   ],
+   "user_path": "הדגמת טיפ",
+   "preconditions": "מצב הדגמה",
+   "expected": "אין יצירת חיוב",
+   "checks": [],
+   "groups": [],
+   "tests": [
+    "utils/payment/tipPreview.test.ts"
+   ],
+   "missing": "המסך עצמו",
+   "next": "החלטת מוצר אם הטיפ נכנס להיקף"
+  },
+  {
+   "id": "DOC-01",
+   "area": "מסמכים",
+   "name": "מסמך מכירה ומספר יציב",
+   "requirements": [
+    "POS-10"
+   ],
+   "scenarios": [
+    "POS-OFF-02"
+   ],
+   "surface": [
+    "demo/register-documents.mjs",
+    "desktop/offline/engine.cjs"
+   ],
+   "user_path": "מכירה > מסמך",
+   "preconditions": "משמרת פתוחה, עובד מחובר",
+   "expected": "מסמך אחד גם אחרי ניסיון חוזר",
+   "checks": [
+    "WEB-03",
+    "ELEC-04",
+    "OFF-02.after"
+   ],
+   "groups": [
+    "checkout-documents"
+   ],
+   "tests": [],
+   "missing": "מסמך חשבונאי, מספור לפי דרישות מס",
+   "next": "ספק מסמכים והחלטת מוצר"
+  },
+  {
+   "id": "DOC-02",
+   "area": "מסמכים",
+   "name": "הדפסת העתק ושחזור",
+   "requirements": [
+    "POS-10",
+    "POS-16"
+   ],
+   "scenarios": [
+    "POS-HW-01"
+   ],
+   "surface": [
+    "components/lab/DemoPrinter.tsx"
+   ],
+   "user_path": "אישור מכירה > הדפסה",
+   "preconditions": "מדפסת מדומה מנותקת",
+   "expected": "כשל הדפסה לא משנה את המכירה, העתק אחד",
+   "checks": [],
+   "groups": [
+    "windows-shell"
+   ],
+   "tests": [
+    "utils/hardware/__tests__/receipt-copy.test.ts",
+    "utils/hardware/__tests__/receipt-printer.test.ts"
+   ],
+   "missing": "מסלול דפדפן ומדפסת פיזית",
+   "next": "מדפסת בסביבת QA"
+  },
+  {
+   "id": "RFD-01",
+   "area": "ביטולים והחזרים",
+   "name": "ביטול מכירה לפני מסירה",
+   "requirements": [
+    "POS-04"
+   ],
+   "scenarios": [
+    "POS-FLOW-04"
+   ],
+   "surface": [
+    "demo/register-cancel.ts",
+    "components/pilot/MedusaCheckout.tsx"
+   ],
+   "user_path": "הזמנה > ביטול > מנהל",
+   "preconditions": "הזמנה שולמה, לא נמסרה",
+   "expected": "תשלום מוחזר פעם אחת",
+   "checks": [],
+   "groups": [
+    "checkout-documents"
+   ],
+   "tests": [
+    "utils/payment/__tests__/order-void.test.ts"
+   ],
+   "missing": "מסלול דפדפן. במסך ההזמנה מוצג שהביטול האוטומטי אינו זמין",
+   "next": "הפעלת קופת demo כסביבת בדיקה"
+  },
+  {
+   "id": "RFD-02",
+   "area": "ביטולים והחזרים",
+   "name": "החזרה מלאה והחזר לאמצעי המקורי",
+   "requirements": [
+    "POS-15",
+    "POS-04"
+   ],
+   "scenarios": [
+    "POS-FLOW-04"
+   ],
+   "surface": [
+    "components/lab/DemoReturn.tsx",
+    "components/lab/DemoRefund.tsx"
+   ],
+   "user_path": "הזמנה > החזרה > קבלת מלאי > החזר",
+   "preconditions": "הזמנה נמסרה",
+   "expected": "מלאי חוזר פעם אחת, החזר עד הסכום המקורי",
+   "checks": [
+    "WEB-05"
+   ],
+   "groups": [
+    "checkout-documents"
+   ],
+   "tests": [
+    "utils/shifts/__tests__/demo-return.test.ts",
+    "utils/shifts/__tests__/demo-refund.test.ts"
+   ],
+   "missing": "החזר לכרטיס אמיתי",
+   "next": "סביבת ספק מאושרת"
+  },
+  {
+   "id": "RFD-03",
+   "area": "ביטולים והחזרים",
+   "name": "החזרה חלקית, פגומה ומסניף אחר",
+   "requirements": [
+    "POS-15"
+   ],
+   "scenarios": [
+    "POS-FLOW-04"
+   ],
+   "surface": [
+    "demo/register-refund.mjs",
+    "components/pilot/RegisterReturn.tsx"
+   ],
+   "user_path": "הזמנה > כמות ומצב > מנהל",
+   "preconditions": "הזמנה עם כמה יחידות",
+   "expected": "כמות ומצב נרשמים, אין החזרת יתר",
+   "checks": [],
+   "groups": [
+    "checkout-documents"
+   ],
+   "tests": [],
+   "missing": "מסלול דפדפן, החזרה מסניף אחר",
+   "next": "החלטת מדיניות והפעלת קופת demo"
+  },
+  {
+   "id": "RFD-04",
+   "area": "ביטולים והחזרים",
+   "name": "החלפת מוצר",
+   "requirements": [
+    "POS-15"
+   ],
+   "scenarios": [
+    "POS-FLOW-04"
+   ],
+   "surface": [
+    "—"
+   ],
+   "user_path": "הזמנה > החלפה",
+   "preconditions": "הזמנה נמסרה",
+   "expected": "קשר למקור נשמר",
+   "checks": [],
+   "groups": [],
+   "tests": [],
+   "missing": "לא נמצא מימוש",
+   "next": "מימוש ההחלפה"
+  },
+  {
+   "id": "RFD-05",
+   "area": "ביטולים והחזרים",
+   "name": "ביטול והחזר באופליין",
+   "requirements": [
+    "PLAN-P1"
+   ],
+   "scenarios": [
+    "POS-FLOW-04"
+   ],
+   "surface": [
+    "—"
+   ],
+   "user_path": "קופה מקומית > החזר",
+   "preconditions": "קופה משויכת, קטלוג מקומי, ללא רשת",
+   "expected": "מדיניות מוגדרת",
+   "checks": [],
+   "groups": [],
+   "tests": [],
+   "missing": "לא נמצא מימוש בקופה המקומית",
+   "next": "החלטת מוצר"
+  },
+  {
+   "id": "STK-01",
+   "area": "מלאי ואיסוף",
+   "name": "מלאי לפי מיקום",
+   "requirements": [
+    "POS-09"
+   ],
+   "scenarios": [
+    "POS-FLOW-01"
+   ],
+   "surface": [
+    "utils/inventory"
+   ],
+   "user_path": "מוצר > מלאי",
+   "preconditions": "תחנת דמה, נתונים סינתטיים",
+   "expected": "הכמות תואמת למיקום הקופה",
+   "checks": [
+    "WEB-04",
+    "WEB-05"
+   ],
+   "groups": [],
+   "tests": [
+    "utils/inventory/__tests__/location-stock.test.ts"
+   ],
+   "missing": "הצגת הכמות במסך, מלאי שנגמר לפני תשלום",
+   "next": "תרחיש דפדפן עם מלאי 0"
+  },
+  {
+   "id": "STK-02",
+   "area": "מלאי ואיסוף",
+   "name": "יחידה אחרונה בשתי קופות",
+   "requirements": [
+    "PLAN-P0"
+   ],
+   "scenarios": [
+    "POS-OFF-05"
+   ],
+   "surface": [
+    "desktop/offline/engine.cjs"
+   ],
+   "user_path": "שתי קופות > אותו מוצר",
+   "preconditions": "קופה משויכת, קטלוג מקומי, ללא רשת",
+   "expected": "רק הקופה עם ההקצאה מוכרת",
+   "checks": [
+    "OFF-05.2"
+   ],
+   "groups": [
+    "offline-engine"
+   ],
+   "tests": [],
+   "missing": "הקצאה בפועל מ־Medusa",
+   "next": "שירות הקצאות ב־Medusa QA"
+  },
+  {
+   "id": "STK-03",
+   "area": "מלאי ואיסוף",
+   "name": "מסירת הזמנה באיסוף",
+   "requirements": [
+    "POS-09"
+   ],
+   "scenarios": [
+    "POS-FLOW-03"
+   ],
+   "surface": [
+    "components/lab/DemoDelivery.tsx",
+    "app/orders/[orderId].tsx"
+   ],
+   "user_path": "הזמנות > הכנה > מסירה",
+   "preconditions": "הזמנה שולמה",
+   "expected": "מסירה ומלאי פעם אחת",
+   "checks": [
+    "WEB-04"
+   ],
+   "groups": [
+    "checkout-documents",
+    "practice"
+   ],
+   "tests": [
+    "utils/fulfillment/__tests__/pickup.test.ts",
+    "utils/fulfillment/__tests__/pickup-confirmation.test.ts",
+    "utils/fulfillment/__tests__/demo-delivery.test.ts"
+   ],
+   "missing": "סריקת הזמנה באיסוף",
+   "next": "מסלול סריקה"
+  },
+  {
+   "id": "STK-04",
+   "area": "מלאי ואיסוף",
+   "name": "סריקה עצמית ויציאה",
+   "requirements": [
+    "POS-19"
+   ],
+   "scenarios": [
+    "POS-FLOW-06"
+   ],
+   "surface": [
+    "components/lab/HandoffPanel.tsx"
+   ],
+   "user_path": "מספר > אימות תשלום > יציאה",
+   "preconditions": "הזמנה מוכנה",
+   "expected": "ללא תשלום אין יציאה, מסירה אחת",
+   "checks": [],
+   "groups": [
+    "practice"
+   ],
+   "tests": [],
+   "missing": "מסלול דפדפן",
+   "next": "מסלול דפדפן בשתי חלונות"
+  },
+  {
+   "id": "SYN-01",
+   "area": "אופליין וסנכרון",
+   "name": "תשובה אבודה בסנכרון",
+   "requirements": [
+    "PLAN-P0"
+   ],
+   "scenarios": [
+    "POS-OFF-02"
+   ],
+   "surface": [
+    "desktop/offline/sync.cjs"
+   ],
+   "user_path": "מכירה > ניתוק > חזרה",
+   "preconditions": "קופה משויכת, קטלוג מקומי, ללא רשת",
+   "expected": "הזמנה, תשלום ומסמך אחד, שתי יחידות",
+   "checks": [
+    "OFF-02.before",
+    "OFF-02.after",
+    "OFF-02.local"
+   ],
+   "groups": [
+    "offline-sync",
+    "encrypted-storage"
+   ],
+   "tests": [],
+   "missing": "מקבל אמיתי ב־Medusa",
+   "next": "נקודת קליטה ב־Medusa QA"
+  },
+  {
+   "id": "SYN-02",
+   "area": "אופליין וסנכרון",
+   "name": "קריסה סביב שמירה",
+   "requirements": [
+    "PLAN-P0"
+   ],
+   "scenarios": [
+    "POS-OFF-03"
+   ],
+   "surface": [
+    "desktop/offline/engine.cjs"
+   ],
+   "user_path": "SIGKILL בכל פקודת SQL",
+   "preconditions": "קופה משויכת, קטלוג מקומי, ללא רשת",
+   "expected": "אפס או מכירה אחת שלמה",
+   "checks": [
+    "OFF-03.1",
+    "ELEC-03",
+    "ELEC-05"
+   ],
+   "groups": [
+    "offline-crash",
+    "encrypted-storage"
+   ],
+   "tests": [],
+   "missing": "ניתוק חשמל פיזי",
+   "next": "מכשיר QA"
+  },
+  {
+   "id": "SYN-03",
+   "area": "אופליין וסנכרון",
+   "name": "10,000 אירועים ממתינים",
+   "requirements": [
+    "OFF-07"
+   ],
+   "scenarios": [
+    "POS-OFF-07"
+   ],
+   "surface": [
+    "desktop/offline/sync.cjs"
+   ],
+   "user_path": "חזרת רשת אחרי ימים",
+   "preconditions": "קופה משויכת, קטלוג מקומי, ללא רשת",
+   "expected": "הקופה מגיבה, אירוע שגוי מבודד",
+   "checks": [
+    "OFF-07.2"
+   ],
+   "groups": [
+    "offline-sync"
+   ],
+   "tests": [],
+   "missing": "SQLCipher וחומרת יעד",
+   "next": "מכשיר QA"
+  },
+  {
+   "id": "SYN-04",
+   "area": "אופליין וסנכרון",
+   "name": "דיסק מלא",
+   "requirements": [
+    "OFF-07"
+   ],
+   "scenarios": [
+    "POS-OFF-07"
+   ],
+   "surface": [
+    "desktop/offline/engine.cjs"
+   ],
+   "user_path": "מכירה כשהדיסק מלא",
+   "preconditions": "קופה משויכת, קטלוג מקומי, ללא רשת",
+   "expected": "אין רישום חלקי, המכירה חוזרת אחרי פינוי",
+   "checks": [
+    "OFF-07.1"
+   ],
+   "groups": [
+    "offline-engine"
+   ],
+   "tests": [],
+   "missing": "הודעה לקופאי, Windows",
+   "next": "מכשיר QA"
+  },
+  {
+   "id": "SYN-05",
+   "area": "אופליין וסנכרון",
+   "name": "שדרוג גרסה עם מסד קיים",
+   "requirements": [
+    "OFF-07"
+   ],
+   "scenarios": [
+    "POS-OFF-07"
+   ],
+   "surface": [
+    "desktop/offline/engine.cjs"
+   ],
+   "user_path": "התקנת גרסה חדשה",
+   "preconditions": "תור לא ריק",
+   "expected": "התור נשמר, מסד לא תואם נעצר לפני מכירה",
+   "checks": [
+    "OFF-07.3"
+   ],
+   "groups": [],
+   "tests": [],
+   "missing": "גרסת מבנה והסבה",
+   "next": "מימוש גרסת מסד"
+  },
+  {
+   "id": "SYN-06",
+   "area": "אופליין וסנכרון",
+   "name": "שעון שגוי",
+   "requirements": [
+    "OFF-01"
+   ],
+   "scenarios": [
+    "POS-OFF-01"
+   ],
+   "surface": [
+    "desktop/offline/engine.cjs"
+   ],
+   "user_path": "שעון קדימה > תיקון",
+   "preconditions": "קופה משויכת, קטלוג מקומי, ללא רשת",
+   "expected": "הקופה לא ננעלת לימים",
+   "checks": [
+    "OFF-01.2"
+   ],
+   "groups": [
+    "offline-engine"
+   ],
+   "tests": [],
+   "missing": "מסלול שחזור מאושר",
+   "next": "החלטת מוצר ומימוש"
+  },
+  {
+   "id": "SYN-07",
+   "area": "אופליין וסנכרון",
+   "name": "פתיחת קופת Web ללא רשת",
+   "requirements": [
+    "OFF-01"
+   ],
+   "scenarios": [
+    "POS-OFF-01"
+   ],
+   "surface": [
+    "app/index.tsx"
+   ],
+   "user_path": "חלון חדש ללא רשת",
+   "preconditions": "קופה הופעלה קודם",
+   "expected": "הקופה נפתחת",
+   "checks": [
+    "WEB-00"
+   ],
+   "groups": [],
+   "tests": [],
+   "missing": "Service Worker או החלטה ש־Web מקוון בלבד",
+   "next": "החלטת מוצר"
+  },
+  {
+   "id": "SYN-08",
+   "area": "אופליין וסנכרון",
+   "name": "הצפנת המסד המקומי",
+   "requirements": [
+    "OFF-06"
+   ],
+   "scenarios": [
+    "POS-OFF-06"
+   ],
+   "surface": [
+    "desktop/offline/db.cjs"
+   ],
+   "user_path": "העתקת קבצים למכשיר אחר",
+   "preconditions": "מסד קיים",
+   "expected": "אין נתונים קריאים, מפתח חסר נועל",
+   "checks": [
+    "ELEC-01"
+   ],
+   "groups": [
+    "encrypted-storage"
+   ],
+   "tests": [],
+   "missing": "DPAPI ב־Windows. אין binding נתמך ל־SQLCipher ב־Windows",
+   "next": "binding ל־Windows ומכשיר QA"
+  },
+  {
+   "id": "SYN-09",
+   "area": "אופליין וסנכרון",
+   "name": "רישום המכירה המקומית ב־Medusa",
+   "requirements": [
+    "OFF-09"
+   ],
+   "scenarios": [
+    "POS-OFF-09"
+   ],
+   "surface": [
+    "desktop/offline/sync-fixture.cjs"
+   ],
+   "user_path": "סנכרון > הזמנה ב־Medusa",
+   "preconditions": "רשת חזרה",
+   "expected": "מחיר, תשלום ומלאי זהים",
+   "checks": [],
+   "groups": [
+    "offline-sync"
+   ],
+   "tests": [],
+   "missing": "אין קליטה אמיתית ב־Medusa. המקבל הוא fixture",
+   "next": "נקודת קליטה ב־Medusa QA"
+  },
+  {
+   "id": "RPT-01",
+   "area": "דוחות",
+   "name": "היסטוריית משמרות",
+   "requirements": [
+    "POS-14",
+    "POS-17"
+   ],
+   "scenarios": [
+    "POS-FLOW-05"
+   ],
+   "surface": [
+    "components/lab/DemoHistory.tsx"
+   ],
+   "user_path": "הגדרות > דוחות סגורים",
+   "preconditions": "משמרת סגורה",
+   "expected": "הדוח השמור זהה לסגירה",
+   "checks": [],
+   "groups": [
+    "checkout-documents"
+   ],
+   "tests": [
+    "utils/shifts/__tests__/demo-history.test.ts"
+   ],
+   "missing": "מסלול דפדפן",
+   "next": "הרחבת מסלול הדפדפן"
+  },
+  {
+   "id": "RPT-02",
+   "area": "דוחות",
+   "name": "רשימת הזמנות וסינון",
+   "requirements": [
+    "POS-17"
+   ],
+   "scenarios": [
+    "POS-FLOW-05"
+   ],
+   "surface": [
+    "app/(tabs)/orders.tsx"
+   ],
+   "user_path": "הזמנות > סטטוס ותאריך",
+   "preconditions": "תחנת דמה, נתונים סינתטיים",
+   "expected": "הזמנה נמצאת לפי מספר, סטטוס ותאריך",
+   "checks": [
+    "WEB-04"
+   ],
+   "groups": [],
+   "tests": [],
+   "missing": "חיפוש וסינון",
+   "next": "הרחבת מסלול הדפדפן"
+  },
+  {
+   "id": "SET-01",
+   "area": "הגדרות",
+   "name": "אשף הגדרה, ערוץ, אזור ומיקום",
+   "requirements": [
+    "PLAN-P0"
+   ],
+   "scenarios": [
+    "POS-EMP-01"
+   ],
+   "surface": [
+    "app/setup-wizard.tsx",
+    "app/settings"
+   ],
+   "user_path": "כניסה ראשונה > אשף",
+   "preconditions": "חשבון חדש",
+   "expected": "הקופה נשמרת עם ערוץ, אזור ומיקום",
+   "checks": [],
+   "groups": [],
+   "tests": [],
+   "missing": "כל המסלול. סביבת התרגול מגיעה מוגדרת",
+   "next": "כניסה ידנית מול Medusa הזמני"
+  },
+  {
+   "id": "SET-02",
+   "area": "הגדרות",
+   "name": "מסוף ותחימת דמו",
+   "requirements": [
+    "POS-02"
+   ],
+   "scenarios": [
+    "POS-OFF-04"
+   ],
+   "surface": [
+    "app/settings/terminal.tsx"
+   ],
+   "user_path": "הגדרות > מסוף",
+   "preconditions": "תחנת דמה, נתונים סינתטיים",
+   "expected": "ספק חסר או mock לא מאושר בגרסת הפצה",
+   "checks": [],
+   "groups": [],
+   "tests": [
+    "utils/payment/__tests__/safety.test.ts",
+    "utils/payment/__tests__/terminal-setup.test.ts"
+   ],
+   "missing": "בניית הפצה בפועל",
+   "next": "בניית release בסביבת QA"
+  },
+  {
+   "id": "SET-03",
+   "area": "הגדרות",
+   "name": "התנתקות ואיפוס",
+   "requirements": [
+    "POS-05"
+   ],
+   "scenarios": [
+    "POS-EMP-04"
+   ],
+   "surface": [
+    "app/(tabs)/settings.tsx"
+   ],
+   "user_path": "הגדרות > יציאה",
+   "preconditions": "משמרת פתוחה, עובד מחובר",
+   "expected": "הטיוטה מתנתקת מהמשתמש הקודם",
+   "checks": [],
+   "groups": [],
+   "tests": [],
+   "missing": "כל המסלול",
+   "next": "מסלול דפדפן עם שני משתמשים"
+  },
+  {
+   "id": "HW-01",
+   "area": "ציוד",
+   "name": "מדפסת ומגירה",
+   "requirements": [
+    "POS-16"
+   ],
+   "scenarios": [
+    "POS-HW-01"
+   ],
+   "surface": [
+    "app/settings/hardware.tsx"
+   ],
+   "user_path": "הגדרות > ציוד > בדיקה",
+   "preconditions": "ציוד מחובר",
+   "expected": "פעימה אחת, אין הדפסה חוזרת אוטומטית",
+   "checks": [],
+   "groups": [
+    "windows-shell"
+   ],
+   "tests": [
+    "utils/hardware/__tests__/cash-drawer.test.ts",
+    "utils/hardware/__tests__/diagnostic.test.ts",
+    "utils/hardware/__tests__/receipt-printer.test.ts"
+   ],
+   "missing": "ציוד פיזי",
+   "next": "ציוד בסביבת QA"
+  },
+  {
+   "id": "HW-02",
+   "area": "ציוד",
+   "name": "סורק USB או Bluetooth",
+   "requirements": [
+    "POS-16"
+   ],
+   "scenarios": [
+    "POS-HW-01"
+   ],
+   "surface": [
+    "components/lab/DemoHid.web.tsx",
+    "desktop/offline/index.html"
+   ],
+   "user_path": "סריקה מכל מסך",
+   "preconditions": "סורק מחובר",
+   "expected": "קצב סורק לא מאבד ספרות",
+   "checks": [
+    "ELEC-02"
+   ],
+   "groups": [],
+   "tests": [
+    "utils/catalog/__tests__/demo-hid.test.ts"
+   ],
+   "missing": "סורק פיזי. ההזנה הייתה מהמקלדת",
+   "next": "ציוד בסביבת QA"
+  },
+  {
+   "id": "PLT-01",
+   "area": "פלטפורמות",
+   "name": "Windows x64",
+   "requirements": [
+    "POS-12"
+   ],
+   "scenarios": [
+    "POS-PLAT-01"
+   ],
+   "surface": [
+    "desktop",
+    "windows"
+   ],
+   "user_path": "התקנה > הפעלה > מכירה",
+   "preconditions": "מכשיר QA",
+   "expected": "מסלול מלא",
+   "checks": [],
+   "groups": [
+    "windows-shell",
+    "desktop-shell"
+   ],
+   "tests": [],
+   "missing": "מכשיר, מתקין וגרסה ארוזה",
+   "next": "מכשיר Windows ל־QA ו־binding ל־SQLCipher"
+  },
+  {
+   "id": "PLT-02",
+   "area": "פלטפורמות",
+   "name": "Android ARM64",
+   "requirements": [
+    "POS-12"
+   ],
+   "scenarios": [
+    "POS-PLAT-01"
+   ],
+   "surface": [
+    "app"
+   ],
+   "user_path": "התקנה > הפעלה > מכירה",
+   "preconditions": "מכשיר QA",
+   "expected": "מסלול מלא, כולל חזרה מרקע",
+   "checks": [],
+   "groups": [],
+   "tests": [],
+   "missing": "הכול",
+   "next": "מכשיר Android ל־QA"
+  },
+  {
+   "id": "PLT-03",
+   "area": "פלטפורמות",
+   "name": "Linux Electron",
+   "requirements": [
+    "PLAN-P0"
+   ],
+   "scenarios": [
+    "POS-PLAT-01"
+   ],
+   "surface": [
+    "desktop/offline/launch.cjs"
+   ],
+   "user_path": "הפעלה > מכירה > סגירה",
+   "preconditions": "קופה משויכת, קטלוג מקומי, ללא רשת",
+   "expected": "מסלול מלא ללא רשת",
+   "checks": [
+    "ELEC-01",
+    "ELEC-02",
+    "ELEC-03",
+    "ELEC-04",
+    "ELEC-05"
+   ],
+   "groups": [],
+   "tests": [],
+   "missing": "sandbox של Chromium וגרסה ארוזה",
+   "next": "ריצה מחוץ למרחב רשת מבודד"
+  },
+  {
+   "id": "PRF-01",
+   "area": "ביצועים",
+   "name": "מנוע עם 100,000 וריאנטים",
+   "requirements": [
+    "OFF-08"
+   ],
+   "scenarios": [
+    "POS-OFF-08"
+   ],
+   "surface": [
+    "desktop/offline/engine.cjs"
+   ],
+   "user_path": "מדידה",
+   "preconditions": "קטלוג סינתטי",
+   "expected": "p95: חיפוש 20ms, הוספה 50ms, שמירה 100ms, פתיחה 5s",
+   "checks": [],
+   "groups": [
+    "performance",
+    "performance-encrypted"
+   ],
+   "tests": [],
+   "missing": "חומרת יעד",
+   "next": "מכשיר QA"
+  },
+  {
+   "id": "PRF-02",
+   "area": "ביצועים",
+   "name": "ממשק והפעלה",
+   "requirements": [
+    "OFF-08"
+   ],
+   "scenarios": [
+    "POS-OFF-08"
+   ],
+   "surface": [
+    "desktop/offline",
+    "app"
+   ],
+   "user_path": "מדידה",
+   "preconditions": "תחנת דמה, נתונים סינתטיים",
+   "expected": "הפעלה 5s, התאוששות 10s",
+   "checks": [],
+   "groups": [
+    "electron",
+    "browser-performance"
+   ],
+   "tests": [],
+   "missing": "הפעלת מחשב קרה, גרסה ארוזה, קטלוג גדול במסך",
+   "next": "מכשיר QA"
+  },
+  {
+   "id": "UI-01",
+   "area": "ממשק",
+   "name": "עברית, מקלדת ונגישות",
+   "requirements": [
+    "POS-12"
+   ],
+   "scenarios": [
+    "POS-UI-01"
+   ],
+   "surface": [
+    "app",
+    "components"
+   ],
+   "user_path": "כל המסכים",
+   "preconditions": "תחנת דמה, נתונים סינתטיים",
+   "expected": "עברית מימין לשמאל, תפקיד ושם לכל פקד",
+   "checks": [
+    "WEB-10"
+   ],
+   "groups": [],
+   "tests": [],
+   "missing": "קורא מסך, ניגודיות, סדר פוקוס ומגע",
+   "next": "תיקון תפקידים, ואז בדיקת נגישות ידנית"
+  },
+  {
+   "id": "AGT-01",
+   "area": "סוכנים",
+   "name": "סביבת דמה לסוכני בדיקה",
+   "requirements": [
+    "AGT-01"
+   ],
+   "scenarios": [
+    "POS-AGT-01"
+   ],
+   "surface": [
+    "verification"
+   ],
+   "user_path": "הרצה אוטומטית מלאה",
+   "preconditions": "תחנת דמה, נתונים סינתטיים",
+   "expected": "שמות נגישים, פעולות ניתנות למעקב, תוצאה חוזרת",
+   "checks": [
+    "WEB-01",
+    "WEB-03",
+    "WEB-08"
+   ],
+   "groups": [
+    "browser-suite"
+   ],
+   "tests": [],
+   "missing": "ריצת סוכן חופשית. מנגנון הבדיקה נבדק בריצה דטרמיניסטית",
+   "next": "תרגיל סוכן"
+  }
+ ],
+ "next_actions": {
+  "OFF-01.2": "לאפשר תיקון שעון מאושר מול השרת או באישור מנהל. engine.cjs, last_seen_at",
+  "OFF-05.3": "לחפש במסד המקומי במקום ב־200 הפריטים הראשונים. engine.cjs, view",
+  "OFF-07.3": "להוסיף גרסת מבנה (user_version) והסבה, ולעצור בהפעלה כשאין התאמה",
+  "EMP-03.3": "להוסיף PIN אישי במסך ובנתיב unlock של ipc.cjs",
+  "EMP-04.1": "לחסום מכירה אחרי תשובת unauthorized, ולקבל ביטול הרשאה גם במשמרת פתוחה",
+  "WEB-00": "החלטת מוצר: Service Worker, או Web כמסלול מקוון בלבד",
+  "WEB-10": "להגדיר lang=he ו־dir=rtl, ולהוסיף accessibilityRole ושם לפקדים ברשימה",
+  "WEB-20": "להוסיף במסך Check payment status פעולה להמשך או לביטול של ניסיון שאושר"
+ },
+ "targets": {
+  "windows-x64": {
+   "name": "Windows x64",
+   "condition": "מכשיר Windows ל־QA ו־binding נתמך ל־SQLCipher"
+  },
+  "android-arm64": {
+   "name": "Android ARM64",
+   "condition": "מכשיר Android ל־QA"
+  },
+  "hardware": {
+   "name": "ציוד פיזי",
+   "condition": "סורק, מדפסת ומגירה בסביבת QA"
+  },
+  "provider": {
+   "name": "ספק ומסוף",
+   "condition": "אישור ספק וסביבת sandbox"
+  },
+  "medusa-qa": {
+   "name": "Medusa QA",
+   "condition": "סביבת Medusa ל־QA עם נתוני דמה"
+  },
+  "identity-service": {
+   "name": "שירות זהויות",
+   "condition": "שירות זהויות ל־QA"
+  },
+  "human-review": {
+   "name": "בדיקה ידנית",
+   "condition": "בודק נגישות או מפעיל מאושר"
+  }
+ },
+ "gate_targets": {
+  "qa-on-device": [
+   "windows-x64",
+   "android-arm64"
+  ],
+  "pilot-hardware": [
+   "windows-x64",
+   "android-arm64"
+  ],
+  "load-and-storage-fault": [
+   "windows-x64"
+  ],
+  "hyp-approved-sandbox": [
+   "provider"
+  ],
+  "medusa-pilot": [
+   "medusa-qa"
+  ],
+  "two-register-fixture": [
+   "medusa-qa"
+  ],
+  "identity-provider-fixture": [
+   "identity-service"
+  ],
+  "workflow-browser": [
+   "medusa-qa"
+  ],
+  "accessibility-review": [
+   "human-review"
+  ],
+  "agent-rehearsal": [
+   "human-review"
+  ],
+  "approved-operator-pilot": [
+   "human-review"
+  ]
+ },
+ "extra_targets": {
+  "POS-HW-01": [
+   "hardware"
+  ]
+ }
+}

@@ -3,6 +3,8 @@ set -Eeuo pipefail
 umask 077
 root=$(cd "$(dirname "$0")" && pwd)
 evidence=$(cd "$1" && pwd)
+suites=()
+for script in "${@:2}"; do suites+=("$(realpath -- "$script")"); done
 export POS_PREVIEW_PORT=19971
 host_port=$POS_PREVIEW_PORT
 api_port=19972
@@ -74,5 +76,11 @@ for endpoint in products orders payments; do
   status=$(curl --noproxy '*' -sS --max-time 3 -o /dev/null -w '%{http_code}' -X POST     -H "Origin: $base" "$base/migrationtest/admin/$endpoint")
   [[ "$status" = 403 ]]
 done
-TMPDIR="$browser_tmp" python3 "verify-sale.py"
-TMPDIR="$browser_tmp" python3 "$root/browser-cold-start.py" "$base" "$evidence/web-offline.json"
+export TMPDIR="$browser_tmp" POS_QA_CONTAINER="$name" POS_QA_BASE="$base" POS_QA_EVIDENCE="$evidence"
+if (( ${#suites[@]} )); then
+  # Extra arguments replace the default suite and run against a fresh stack.
+  for script in "${suites[@]}"; do python3 "$script"; done
+else
+  python3 "verify-sale.py"
+  python3 "$root/browser-cold-start.py" "$base" "$evidence/web-offline.json"
+fi
