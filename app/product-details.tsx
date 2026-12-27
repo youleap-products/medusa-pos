@@ -3,7 +3,7 @@ import { useLocationStock } from '@/api/hooks/location-stock';
 import { useProduct } from '@/api/hooks/products';
 import { ProductDetailsSkeleton } from '@/components/skeletons/ProductDetailsSkeleton';
 import { BottomSheet } from '@/components/ui/BottomSheet';
-import { Button } from '@/components/ui/Button';
+import { PosAction } from '@/components/pos/PosAction';
 import { OptionPicker } from '@/components/ui/OptionPicker';
 import { QuantityPicker } from '@/components/ui/QuantityPicker';
 import { Text } from '@/components/ui/Text';
@@ -174,7 +174,7 @@ const ProductDetails: React.FC<{ animateOut: (callback?: () => void) => void }> 
   if (productQuery.isError) {
     return (
       <View className="flex-1 items-center justify-center p-6">
-        <Text className="text-center text-lg">Error loading product details</Text>
+        <Text className="text-center text-lg">לא ניתן לטעון פרטי מוצר</Text>
       </View>
     );
   }
@@ -182,7 +182,7 @@ const ProductDetails: React.FC<{ animateOut: (callback?: () => void) => void }> 
   if (!productQuery.data) {
     return (
       <View className="flex-1 items-center justify-center p-6">
-        <Text className="text-center text-lg">Product not found</Text>
+        <Text className="text-center text-lg">המוצר לא נמצא</Text>
       </View>
     );
   }
@@ -193,14 +193,14 @@ const ProductDetails: React.FC<{ animateOut: (callback?: () => void) => void }> 
   return (
     <ScrollView showsVerticalScrollIndicator={false} contentContainerClassName="pb-safe-offset-6">
       {/* Responsive layout: single column on mobile, two columns on tablet */}
-      <View className="md:flex-row md:gap-6">
+      <View className="md:flex-row md:gap-6" style={{ direction: 'rtl' }}>
         {/* Image carousel - full width on mobile, half width on tablet */}
-        <View className="mb-6 w-full max-w-xl overflow-hidden rounded-xl bg-gray-100 md:flex-1">
+        <View className="mb-6 w-full max-w-xl overflow-hidden rounded-2xl bg-pos-canvas md:flex-1">
           {productQuery.data.product.images && productQuery.data.product.images.length ? (
             <ProductImagesCarousel images={productQuery.data.product.images} />
           ) : (
             <View className="flex-1 items-center justify-center bg-gray-300">
-              <Text className="text-gray-500">No Image</Text>
+              <Text className="text-gray-500">אין תמונה</Text>
             </View>
           )}
         </View>
@@ -208,7 +208,7 @@ const ProductDetails: React.FC<{ animateOut: (callback?: () => void) => void }> 
         {/* Product info - full width on mobile, half width on tablet */}
         <View className="md:flex-1">
           <View className="mb-4 flex-row items-center justify-between">
-            <Text className="text-xl">{product?.title || productName}</Text>
+            <Text className="flex-1 text-right text-xl font-bold text-pos-ink">{product?.title || productName}</Text>
             {price && (
               <View className="flex-row">
                 {/* TODO: show discounted price */}
@@ -230,7 +230,7 @@ const ProductDetails: React.FC<{ animateOut: (callback?: () => void) => void }> 
             )}
           </View>
 
-          <Text className="mb-6 text-sm text-gray-400">{productQuery.data.product.description}</Text>
+          <Text className="mb-6 text-right text-sm text-pos-muted">{productQuery.data.product.description}</Text>
 
           {/* Product options - moved to second column on tablet */}
           {productQuery.data.product.options && (
@@ -292,7 +292,7 @@ const ProductDetails: React.FC<{ animateOut: (callback?: () => void) => void }> 
             /> */}
 
           {stockSelection.status !== 'incomplete' && (
-            <View className="mb-4 rounded-xl border border-gray-200 p-3">
+            <View className="mb-4 rounded-xl border border-pos-border bg-pos-canvas p-3">
               <Text accessibilityLiveRegion="polite">
                 {stockDisplay.status === 'checking'
                   ? 'Checking stock at the register location…'
@@ -312,9 +312,9 @@ const ProductDetails: React.FC<{ animateOut: (callback?: () => void) => void }> 
 
           {/* Quantity and Add to Cart - moved to second column on tablet */}
           <View className="flex-row items-center gap-4">
-            <QuantityPicker quantity={quantity} onQuantityChange={setQuantity} min={1} variant="ghost" />
+            <QuantityPicker touch locale="he" quantity={quantity} onQuantityChange={setQuantity} min={1} variant="ghost" />
 
-            <Button
+            <PosAction
               className="flex-1"
               disabled={!selectedVariant}
               isPending={addToDraftOrder.isPending}
@@ -341,8 +341,8 @@ const ProductDetails: React.FC<{ animateOut: (callback?: () => void) => void }> 
                 );
               }}
             >
-              Add to cart
-            </Button>
+              הוספה לסל
+            </PosAction>
           </View>
         </View>
       </View>

@@ -28,6 +28,17 @@ module.exports = {
         sans: ['Noto Sans', 'sans-serif'],
       },
       colors: {
+        pos: {
+          canvas: '#F6F8FB',
+          ink: '#18212F',
+          muted: '#697586',
+          border: '#E6EBF1',
+          primary: '#2663EB',
+          selected: '#EDF3FF',
+          success: '#087F5B',
+          warning: '#B45309',
+          danger: '#B42318',
+        },
         transparent: 'transparent',
         canvas: '#0E1116',
         panel: '#161A22',

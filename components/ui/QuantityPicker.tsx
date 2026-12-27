@@ -14,6 +14,8 @@ interface QuantityPickerProps {
   isPending?: boolean;
   variant?: 'default' | 'ghost';
   className?: string;
+  touch?: boolean;
+  locale?: 'en' | 'he';
 }
 
 export function QuantityPicker({
@@ -25,6 +27,8 @@ export function QuantityPicker({
   isPending = false,
   variant = 'default',
   className = '',
+  touch = false,
+  locale = 'en',
 }: QuantityPickerProps) {
   const [inputValue, setInputValue] = useState(quantity.toString());
 
@@ -85,11 +89,14 @@ export function QuantityPicker({
         className={clx(
           'flex-row overflow-hidden rounded-md',
           variant === 'default' ? 'h-8 border border-gray-200' : 'h-10',
+          touch && 'h-12 rounded-xl border border-pos-border bg-white',
           className,
         )}
       >
         <TouchableOpacity
-          className="w-8 items-center justify-center"
+          className={clx("w-8 items-center justify-center", touch && "w-12")}
+          accessibilityRole="button"
+          accessibilityLabel={locale === 'he' ? 'הפחתת כמות' : 'Decrease quantity'}
           onPress={handleDecrement}
           disabled={!canDecrement}
         >
@@ -105,9 +112,11 @@ export function QuantityPicker({
           className={clx(
             'items-center justify-center',
             variant === 'default' ? 'w-8 border-x border-gray-200' : 'w-12',
+            touch && 'w-12 border-pos-border',
           )}
         >
           <TextInput
+            accessibilityLabel={locale === 'he' ? 'כמות' : 'Quantity'}
             value={inputValue}
             onChangeText={handleInputChange}
             onBlur={handleInputBlur}
@@ -124,7 +133,9 @@ export function QuantityPicker({
           />
         </View>
         <TouchableOpacity
-          className="w-8 items-center justify-center"
+          className={clx("w-8 items-center justify-center", touch && "w-12")}
+          accessibilityRole="button"
+          accessibilityLabel={locale === 'he' ? 'הגדלת כמות' : 'Increase quantity'}
           onPress={handleIncrement}
           disabled={!canIncrement}
           testID="quantity-increment"

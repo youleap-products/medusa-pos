@@ -4,7 +4,7 @@ import { DateRangeFilter } from '@/components/DateRangeFilter';
 import { CircleAlert } from '@/components/icons/circle-alert';
 import { UserRound } from '@/components/icons/user-round';
 import { MultiSelectFilter } from '@/components/MultiSelectFilter';
-import { SearchInput } from '@/components/SearchInput';
+import { PosSearch } from '@/components/pos/PosSearch';
 import { Layout } from '@/components/ui/Layout';
 import { OrderListStatus } from '@/components/ui/OrderStatus';
 import { Text } from '@/components/ui/Text';
@@ -38,7 +38,7 @@ const OrderPlaceholder: React.FC<{ index: number; numColumns: number }> = ({ ind
         'pr-0': (index + 1) % numColumns === 0,
       })}
     >
-      <View className="w-full gap-2 rounded-2xl border border-gray-200 p-4">
+      <View className="w-full gap-2 rounded-2xl border border-pos-border bg-white p-4">
         <View className="w-full flex-row justify-between gap-2">
           <View className="h-6 w-1/3 rounded-md bg-gray-200" />
           <View className="h-5 w-24 rounded-md bg-gray-200" />
@@ -93,8 +93,8 @@ export default function OrdersScreen() {
         item.customer?.first_name && item.customer?.last_name
           ? `${item.customer.first_name} ${item.customer.last_name}`
           : item.customer?.email === DRAFT_ORDER_DEFAULT_CUSTOMER_EMAIL
-            ? 'POS'
-            : item.customer?.email || 'Unknown Customer';
+            ? 'לקוח מזדמן'
+            : item.customer?.email || 'לקוח לא ידוע';
 
       return (
         <View
@@ -104,26 +104,27 @@ export default function OrdersScreen() {
           })}
         >
           <TouchableOpacity
-            className="w-full flex-row justify-between gap-4 rounded-2xl border border-gray-200 p-4"
+            className="w-full flex-row justify-between gap-4 rounded-2xl border border-pos-border bg-white p-4"
+            accessibilityRole="button"
             onPress={() => handleOrderPress(item)}
             activeOpacity={0.7}
           >
             <View className="flex-1 gap-4">
               <View className="flex-1">
-                <Text textBreakStrategy="balanced" className="shrink text-xl">
-                  Order #{item.display_id || item.id.slice(-6)}
+                <Text textBreakStrategy="balanced" className="shrink text-right text-xl font-semibold text-pos-ink">
+                  הזמנה #{item.display_id || item.id.slice(-6)}
                 </Text>
               </View>
               <View className="flex-row gap-2">
                 <UserRound size={16} className="mt-1" />
                 <View className="flex-1">
-                  <Text textBreakStrategy="balanced" className="shrink">
+                  <Text textBreakStrategy="balanced" className="shrink text-right text-pos-ink">
                     {customerName}
                   </Text>
                 </View>
               </View>
               <Text>
-                {item.total.toLocaleString('en-US', {
+                {item.total.toLocaleString('he-IL', {
                   style: 'currency',
                   currency: item.currency_code,
                   currencyDisplay: 'narrowSymbol',
@@ -132,7 +133,7 @@ export default function OrdersScreen() {
             </View>
             <View className="items-end gap-4">
               <View className="flex-1">
-                <Text className="mb-auto text-right text-gray-300">{formatDate(item.created_at)}</Text>
+                <Text className="mb-auto text-right text-pos-muted">{formatDate(item.created_at)}</Text>
               </View>
               <OrderListStatus order={item} />
             </View>
@@ -160,24 +161,21 @@ export default function OrdersScreen() {
   }, [ordersQuery.isError, ordersQuery.error]);
 
   return (
-    <Layout>
-      <Text className="mb-6 text-4xl">My Orders</Text>
+    <Layout className="bg-pos-canvas" style={{ direction: 'rtl' }}>
+      <Text accessibilityRole="header" className="mb-6 text-right text-3xl font-bold text-pos-ink">הזמנות</Text>
 
-      <SearchInput
-        value={searchQuery}
-        onChangeText={setSearchQuery}
-        placeholder="Search for a specific order..."
-        className="mb-4"
-      />
+      <View className="mb-4 flex-row">
+        <PosSearch value={searchQuery} onChangeText={setSearchQuery} placeholder="חיפוש הזמנה…" />
+      </View>
 
       <View className="mb-4 flex-row items-center gap-2">
         <MultiSelectFilter
           variant="secondary"
-          placeholder="Status"
+          placeholder="סטטוס"
           options={[
-            { label: 'Pending', value: 'pending' },
-            { label: 'Completed', value: 'completed' },
-            { label: 'Canceled', value: 'canceled' },
+            { label: 'ממתינה', value: 'pending' },
+            { label: 'הושלמה', value: 'completed' },
+            { label: 'בוטלה', value: 'canceled' },
           ]}
           className="flex-1"
           value={statusFilter}
@@ -186,13 +184,14 @@ export default function OrdersScreen() {
         <DateRangeFilter
           value={dateRange}
           onChange={setDateRange}
-          placeholder="Date Range"
+          placeholder="טווח תאריכים"
           className="flex-1"
           maxDate={new Date()}
         />
       </View>
 
       <FlashList
+        key={`orders-${numColumns}`}
         data={data}
         renderItem={renderOrder}
         keyExtractor={(item) => item.id}
@@ -203,7 +202,7 @@ export default function OrdersScreen() {
         ListEmptyComponent={
           <View className="mt-32 flex-1 items-center">
             <CircleAlert size={24} />
-            <Text className="mt-2 text-center text-xl">No orders match{'\n'}the search</Text>
+            <Text className="mt-2 text-center text-xl">לא נמצאו הזמנות מתאימות</Text>
           </View>
         }
         contentContainerClassName="pb-2"
