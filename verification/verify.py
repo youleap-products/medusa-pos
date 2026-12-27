@@ -15,6 +15,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 import coverage_map
 
@@ -61,6 +62,7 @@ SCOPES = {
     'performance-encrypted': 'Linux engine process on SQLCipher with synthetic inventory, metrics only',
     'electron': 'Real unpackaged Electron on Linux, loopback-only network namespace',
     'browser-suite': 'Linux Chromium, disposable PostgreSQL and fixture catalog with simulated tender',
+    'browser-cold-start': 'New browser window with the network disabled, after an earlier session',
     'browser-journey': 'Linux Chromium and disposable Medusa, one full shift from opening to Z',
     'browser-reload': 'Linux Chromium and disposable Medusa, reload during a partly paid sale',
     'browser-lost-reply': 'Linux Chromium and disposable Medusa, payment reply dropped after commit',
@@ -92,11 +94,11 @@ def shown(command):
     """The command as someone would type it from the repository root, without local paths."""
     return ' '.join('node' if i==0 and Path(part).name=='node' else str(part).replace(str(SOURCE)+'/','') for i,part in enumerate(command))
 
-def launch(group, command, cwd, out, timeout=60, default='passed_fixture', env=None):
+def launch(group, command, cwd, out, scratch, timeout=60, default='passed_fixture', env=None):
     log=out/(group+'.log')
     records=out/(group+'.checks.jsonl')
     now=datetime.now(timezone.utc)
-    environment={**os.environ,'TMPDIR':str(out/'tmp'),'POS_QA_RECORDS':str(records),**(env or {})}
+    environment={**os.environ,'TMPDIR':str(scratch),'POS_QA_RECORDS':str(records),**(env or {})}
     reason=None
     try:
         with log.open('w') as output:
@@ -112,7 +114,7 @@ def launch(group, command, cwd, out, timeout=60, default='passed_fixture', env=N
     if result=='blocked':
         reason=next(iter(re.findall(r'^BLOCKED: (.+)$',text,flags=re.M)),reason)
     entry={'group':group,'scope':SCOPES[group],'environment':column(group),'status':result,'exit_code':rc,
-           'duration_seconds':round(elapsed,3),'command':shown(command).replace(str(out),'<run>'),
+           'duration_seconds':round(elapsed,3),'command':shown(command).replace(str(out),'<run>').replace(str(scratch),'<tmp>'),
            'log':log.name,'sha256':sha256(log)}
     if env: entry['command']=' '.join(f'{k}={v}' for k,v in env.items())+' '+entry['command']
     if reason: entry['reason']=reason
@@ -159,7 +161,14 @@ def main():
     start=datetime.now(timezone.utc)
     run=ROOT/'runs'/start.strftime('%Y%m%dT%H%M%S%fZ')
     run.mkdir(mode=0o700,parents=True)
-    (run/'tmp').mkdir(mode=0o700)
+    # Outside the source tree: the TypeScript compiler and Jest would pick up temporary copies of the product.
+    scratch=Path(tempfile.mkdtemp(prefix='pos-qa-run-'))
+    try:
+        return verify(args,node,source,start,run,scratch)
+    finally:
+        shutil.rmtree(scratch,ignore_errors=True)
+
+def verify(args, node, source, start, run, scratch):
     results=[]
 
     def record(entry):
@@ -196,18 +205,18 @@ def main():
     else:
         skipped('unit','not_run','Enable with --unit'); skipped('types','not_run','Enable with --unit')
     with ThreadPoolExecutor(max_workers=max(1,min(3,(os.cpu_count() or 2)-1))) as pool:
-        jobs=[pool.submit(launch,name,command,cwd,run,limit,env={'EXPO_PUBLIC_PAYMENT_PROVIDER':'mock'} if name=='unit' else None)
+        jobs=[pool.submit(launch,name,command,cwd,run,scratch,limit,env={'EXPO_PUBLIC_PAYMENT_PROVIDER':'mock'} if name=='unit' else None)
               for name,command,cwd,limit in parallel]
         for job in jobs: record(job.result())
 
-    record(launch('offline-acceptance',[*tap,str(ROOT/'tests/offline-acceptance.test.cjs')],source,run,240,env={'POS_QA_SOURCE':str(source)} if source!=SOURCE else None))
+    record(launch('offline-acceptance',[*tap,str(ROOT/'tests/offline-acceptance.test.cjs')],source,run,scratch,240,env={'POS_QA_SOURCE':str(source)} if source!=SOURCE else None))
     if args.benchmark:
         for group,mode in (('performance','plain'),('performance-encrypted','sqlcipher')):
             if mode=='sqlcipher' and not storage:
                 skipped(group,'blocked','The native SQLCipher binding could not be loaded in this runtime'); continue
-            (run/'tmp'/mode).mkdir()
-            entry=launch(group,[node,str(ROOT/'benchmark.cjs'),str(source/'desktop/offline/engine.cjs'),str(run/'tmp'/mode),mode],
-                         ROOT,run,timeout=120,default='observed')
+            (scratch/mode).mkdir()
+            entry=launch(group,[node,str(ROOT/'benchmark.cjs'),str(source/'desktop/offline/engine.cjs'),str(scratch/mode),mode],
+                         ROOT,run,scratch,timeout=120,default='observed')
             if entry['status']=='observed':
                 # The benchmark writes one JSON object. Node may prepend an SQLite warning.
                 raw=(run/entry['log']).read_text()
@@ -217,7 +226,7 @@ def main():
                 attach_metrics(entry,target)
             record(entry)
     if args.electron:
-        entry=launch('electron',['bash',str(ROOT/'electron/run.sh'),str(run)],ROOT,run,timeout=240,
+        entry=launch('electron',['bash',str(ROOT/'electron/run.sh'),str(run)],ROOT,run,scratch,timeout=240,
                      env={'POS_QA_SAMPLES':'20'} if args.benchmark else None)
         attach_metrics(entry,run/'electron-start.json')
         record(entry)
@@ -226,18 +235,20 @@ def main():
     browser=['bash',str(ROOT/'run-browser.sh'),str(run)]
     if args.browser:
         # The stacks share fixed ports, so they run one after another.
-        entry=launch('browser-suite',browser,ROOT,run,timeout=240)
+        entry=launch('browser-suite',browser,ROOT,run,scratch,timeout=240)
+        record(entry)
         probe=run/'web-offline.json'
         if probe.exists():
             found=json.loads(probe.read_text())
-            entry['records']=[{'id':'WEB-00','scenario':found['scenario'],'environment':'Linux Chromium','network':'browser offline mode',
+            record({**entry,'group':'browser-cold-start','scope':SCOPES['browser-cold-start'],'status':found['status'],'log':probe.name,'sha256':sha256(probe),
+                'records':[{'id':'WEB-00','scenario':found['scenario'],'environment':'Linux Chromium','network':'browser offline mode',
                 'expected':'a new register window opens with no network','status':found['status'],
-                'actual':found['error'] or 'The catalog was shown'}]
-            if entry['status']=='passed_fixture': entry['status']=found['status']
-        record(entry)
+                'actual':found['error'] or 'The catalog was shown'}]})
+        else:
+            skipped('browser-cold-start','blocked','The browser sale did not finish')
         for flow in ('journey','reload','lost-reply',*(['performance'] if args.benchmark else [])):
             group='browser-'+flow
-            entry=launch(group,[*browser,str(ROOT/'web/flows.py')],ROOT,run,timeout=300,env={'POS_QA_FLOW':flow},
+            entry=launch(group,[*browser,str(ROOT/'web/flows.py')],ROOT,run,scratch,timeout=300,env={'POS_QA_FLOW':flow},
                          default='observed' if flow=='performance' else 'passed_fixture')
             if flow=='performance': attach_metrics(entry,run/'browser-performance.json')
             record(entry)

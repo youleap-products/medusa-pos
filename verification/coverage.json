@@ -490,16 +490,14 @@
    "user_path": "ספירה שונה > סיבה > רישום",
    "preconditions": "משמרת פתוחה, עובד מחובר",
    "expected": "פער מוצג ונשמר עם סיבה",
-   "checks": [
-    "ELEC-05"
-   ],
+   "checks": [],
    "groups": [
     "checkout-documents"
    ],
    "tests": [
     "utils/shifts/__tests__/demo-shift.test.ts"
    ],
-   "missing": "מסלול הסיבה בדפדפן. בקופה המקומית אין סיבה לפער",
+   "missing": "מסלול הסיבה בדפדפן. בקופה המקומית הפער מוצג (ELEC-05) ואין שדה סיבה",
    "next": "בדיקת דפדפן לפער ספירה"
   },
   {
@@ -822,7 +820,7 @@
     "POS-OFF-04"
    ],
    "surface": [
-    "utils/payment/PaymentProvider.ts",
+    "utils/payment",
     "server/hyp.mjs"
    ],
    "user_path": "כרטיס > מסוף > אישור",
@@ -1091,10 +1089,7 @@
    "user_path": "מוצר > מלאי",
    "preconditions": "תחנת דמה, נתונים סינתטיים",
    "expected": "הכמות תואמת למיקום הקופה",
-   "checks": [
-    "WEB-04",
-    "WEB-05"
-   ],
+   "checks": [],
    "groups": [],
    "tests": [
     "utils/inventory/__tests__/location-stock.test.ts"
@@ -1363,7 +1358,9 @@
    "checks": [
     "WEB-00"
    ],
-   "groups": [],
+   "groups": [
+    "browser-cold-start"
+   ],
    "tests": [],
    "missing": "Service Worker או החלטה ש־Web מקוון בלבד",
    "next": "החלטת מוצר"
@@ -1384,9 +1381,7 @@
    "user_path": "העתקת קבצים למכשיר אחר",
    "preconditions": "מסד קיים",
    "expected": "אין נתונים קריאים, מפתח חסר נועל",
-   "checks": [
-    "ELEC-01"
-   ],
+   "checks": [],
    "groups": [
     "encrypted-storage"
    ],
@@ -1461,12 +1456,10 @@
    "user_path": "הזמנות > סטטוס ותאריך",
    "preconditions": "תחנת דמה, נתונים סינתטיים",
    "expected": "הזמנה נמצאת לפי מספר, סטטוס ותאריך",
-   "checks": [
-    "WEB-04"
-   ],
+   "checks": [],
    "groups": [],
    "tests": [],
-   "missing": "חיפוש וסינון",
+   "missing": "חיפוש וסינון. ב־WEB-21 נבדקה רק פתיחת הזמנה מהרשימה",
    "next": "הרחבת מסלול הדפדפן"
   },
   {
@@ -1584,14 +1577,14 @@
    "user_path": "סריקה מכל מסך",
    "preconditions": "סורק מחובר",
    "expected": "קצב סורק לא מאבד ספרות",
-   "checks": [
-    "ELEC-02"
+   "checks": [],
+   "groups": [
+    "desktop-shell"
    ],
-   "groups": [],
    "tests": [
     "utils/catalog/__tests__/demo-hid.test.ts"
    ],
-   "missing": "סורק פיזי. ההזנה הייתה מהמקלדת",
+   "missing": "סורק פיזי. ב־ELEC-02 ההזנה הייתה מהמקלדת",
    "next": "ציוד בסביבת QA"
   },
   {
@@ -1761,7 +1754,7 @@
    ],
    "user_path": "הרצה אוטומטית מלאה",
    "preconditions": "תחנת דמה, נתונים סינתטיים",
-   "expected": "שמות נגישים, פעולות ניתנות למעקב, תוצאה חוזרת",
+   "expected": "פעולות ניתנות למעקב ותוצאה חוזרת",
    "checks": [
     "WEB-01",
     "WEB-03",

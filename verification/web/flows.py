@@ -293,7 +293,7 @@ def journey(s):
             page.wait_for_timeout(1200)
             found = page.evaluate(script)
             if found['withoutRole'] or found['withoutName'] or found['small']:
-                problems.append(f"{name}: {len(found['withoutRole'])} clickable without a role ({', '.join(found['withoutRole'][:4])}), "
+                problems.append(f"{name}: {len(found['withoutRole'])} clickable without a role{' (' + ', '.join(found['withoutRole'][:4]) + ')' if found['withoutRole'] else ''}, "
                                 f"{found['withoutName']} without a name, {found['small']} below 24px")
         if problems or language != ['he', 'rtl']:
             raise Gap(f'Document language {language[0] or "unset"}, direction {language[1]}. ' + '. '.join(problems))

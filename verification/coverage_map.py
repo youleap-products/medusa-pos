@@ -8,7 +8,7 @@ from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parent
-ORDER = ['failed','gap_observed','blocked','passed_fixture','observed','not_run']  # the most severe wins
+ORDER = ['failed','gap_observed','blocked','observed','passed_fixture','not_run']  # the most severe wins
 LINUX = {'linux-node':'Linux · Node','linux-sqlcipher':'Linux · SQLCipher','linux-electron':'Linux · Electron','linux-chromium':'Linux · Chromium'}
 
 def load(name): return json.loads((ROOT/name).read_text())
@@ -118,7 +118,7 @@ def render(evidence, coverage):
 if __name__=='__main__':
     if len(sys.argv)!=2: sys.exit(__doc__)
     evidence,coverage=json.loads(Path(sys.argv[1]).read_text()),load('coverage.json')
-    problems=validate(coverage,{c['id'] for c in evidence['checks']},{e['group'] for e in evidence['results']}|{'performance','performance-encrypted','browser-performance'})
+    problems=validate(coverage,{c['id'] for c in evidence['checks']},{e['group'] for e in evidence['results']}|{'performance','performance-encrypted','browser-performance','browser-cold-start'})
     if problems: sys.exit('\n'.join(problems))
     (ROOT/'COVERAGE-HE.md').write_text(render(evidence,coverage))
     print(ROOT/'COVERAGE-HE.md')
