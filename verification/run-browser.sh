@@ -5,10 +5,13 @@ root=$(cd "$(dirname "$0")" && pwd)
 evidence=$(cd "$1" && pwd)
 suites=()
 for script in "${@:2}"; do suites+=("$(realpath -- "$script")"); done
-export POS_PREVIEW_PORT=19971
-host_port=$POS_PREVIEW_PORT
-api_port=19972
-fixture_port=19973
+# Two stacks can run side by side. Slot 0 uses ports 19971-19973, slot 1 uses 19981-19983.
+slot=${POS_QA_SLOT:-0}
+[[ "$slot" =~ ^[01]$ ]] || { echo 'POS_QA_SLOT must be 0 or 1' >&2; exit 2; }
+host_port=$((19971 + slot * 10))
+api_port=$((host_port + 1))
+fixture_port=$((host_port + 2))
+export POS_PREVIEW_PORT=$host_port
 export POS_PRACTICE_PORT=$api_port POS_FIXTURE_PORT=$fixture_port
 # 75 marks a missing prerequisite. verify.py reports it as blocked, not as a POS failure.
 blocked(){ printf 'BLOCKED: %s\n' "$1" >&2; exit 75; }
@@ -19,18 +22,23 @@ export POS_CHROMIUM=${POS_CHROMIUM:-/usr/bin/chromium}
 [[ -x "$POS_CHROMIUM" ]] || blocked "Chromium was not found at $POS_CHROMIUM"
 python3 -c 'import playwright' 2>/dev/null || blocked 'Python Playwright is not installed'
 docker image inspect youleap-pos-practice:local >/dev/null 2>&1 || blocked 'The youleap-pos-practice:local image is not available'
-cd "$root/../practice/gateway"
-[[ -f ../../dist/index.html ]] || blocked 'Missing training Web export'
-[[ ! -e transfer ]] || blocked 'practice/gateway/transfer already exists and was preserved'
+repo=$(cd "$root/.." && pwd)
+[[ -f "$repo/dist/index.html" ]] || blocked 'Missing training Web export'
 name="youleap-verification-$$"
 for port in "$host_port" "$api_port" "$fixture_port"; do
   if [[ -n $(ss -H -ltn "sport = :$port") ]]; then
     blocked "Reserved verification port $port is in use. Existing services were preserved"
   fi
 done
-mkdir -p "$evidence/tmp"
 # Chromium keeps a UNIX socket in its profile, so a deep checkout path exceeds the 107 character limit.
 browser_tmp=$(mktemp -d /tmp/pos-qa.XXXXXX)
+# The gateway serves a private copy, so parallel stacks and an existing practice session never share its transfer folder.
+mkdir "$browser_tmp/practice" "$browser_tmp/chrome"
+cp -r "$repo/practice/desk" "$browser_tmp/practice/desk"
+mkdir "$browser_tmp/practice/gateway"
+cp "$repo"/practice/gateway/*.cjs "$repo"/practice/gateway/*.py "$browser_tmp/practice/gateway/"
+ln -s "$repo/dist" "$browser_tmp/dist"
+cd "$browser_tmp/practice/gateway"
 mkdir transfer
 # The container writes its synthetic seed as UID 1000.
 [[ $(id -u) != 0 ]] || chown 1000:1000 transfer
@@ -41,10 +49,11 @@ cleanup(){
   if [[ -n "$gateway_pid" ]]; then kill "$gateway_pid" 2>/dev/null || true; wait "$gateway_pid" 2>/dev/null || true; fi
   if [[ -n "$fixture_pid" ]]; then kill "$fixture_pid" 2>/dev/null || true; wait "$fixture_pid" 2>/dev/null || true; fi
   if [[ "$owns_container" = 1 ]]; then
-    docker logs --tail 120 "$name" > "$evidence/browser-backend.log" 2>&1 || true
+    docker logs --tail 120 "$name" > "$evidence/browser-backend-${POS_QA_FLOW:-sale}.log" 2>&1 || true
     docker rm -f "$name" >/dev/null 2>&1 || true
   fi
-  rm -rf -- "$browser_tmp" transfer
+  cd /
+  rm -rf -- "$browser_tmp"
 }
 trap cleanup EXIT
 trap 'exit 130' INT
@@ -76,7 +85,7 @@ for endpoint in products orders payments; do
   status=$(curl --noproxy '*' -sS --max-time 3 -o /dev/null -w '%{http_code}' -X POST     -H "Origin: $base" "$base/migrationtest/admin/$endpoint")
   [[ "$status" = 403 ]]
 done
-export TMPDIR="$browser_tmp" POS_QA_CONTAINER="$name" POS_QA_BASE="$base" POS_QA_EVIDENCE="$evidence"
+export TMPDIR="$browser_tmp/chrome" POS_QA_CONTAINER="$name" POS_QA_BASE="$base" POS_QA_EVIDENCE="$evidence"
 if (( ${#suites[@]} )); then
   # Extra arguments replace the default suite and run against a fresh stack.
   for script in "${suites[@]}"; do python3 "$script"; done

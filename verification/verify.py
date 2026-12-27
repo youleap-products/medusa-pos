@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import platform
+from queue import Queue
 import re
 import shutil
 import subprocess
@@ -66,8 +67,15 @@ SCOPES = {
     'browser-journey': 'Linux Chromium and disposable Medusa, one full shift from opening to Z',
     'browser-reload': 'Linux Chromium and disposable Medusa, reload during a partly paid sale',
     'browser-lost-reply': 'Linux Chromium and disposable Medusa, payment reply dropped after commit',
+    'browser-catalog': 'Linux Chromium and disposable Medusa, 152 synthetic products, sizes, quantity and stock',
+    'browser-tax': 'Linux Chromium and disposable Medusa with 18% synthetic VAT included in prices',
+    'browser-handoff': 'Two Linux Chromium windows and disposable Medusa, baskets from kiosk, seller and self-scan',
+    'browser-session': 'Linux Chromium and disposable Medusa, login, logout, worker switch, setup and a short server outage',
+    'browser-orders': 'Linux Chromium and disposable Medusa, copy, partial refund, order search, promotion and cash difference',
     'browser-performance': 'Linux Chromium and disposable Medusa on the same machine, metrics only',
 }
+BROWSER_FLOWS = [('flows.py','journey'),('extended.py','orders'),('extended.py','session'),('extended.py','catalog'),
+                 ('extended.py','handoff'),('flows.py','lost-reply'),('flows.py','reload'),('extended.py','tax')]
 ENVIRONMENTS = {  # one column per kind of proof
     'payment-services': 'linux-node', 'electron': 'linux-electron', 'encrypted-storage': 'linux-sqlcipher',
     'performance-encrypted': 'linux-sqlcipher',
@@ -234,7 +242,6 @@ def verify(args, node, source, start, run, scratch):
         skipped('electron','not_run','Enable the real Electron register with --electron')
     browser=['bash',str(ROOT/'run-browser.sh'),str(run)]
     if args.browser:
-        # The stacks share fixed ports, so they run one after another.
         entry=launch('browser-suite',browser,ROOT,run,scratch,timeout=240)
         record(entry)
         probe=run/'web-offline.json'
@@ -246,14 +253,23 @@ def verify(args, node, source, start, run, scratch):
                 'actual':found['error'] or 'The catalog was shown'}]})
         else:
             skipped('browser-cold-start','blocked','The browser sale did not finish')
-        for flow in ('journey','reload','lost-reply',*(['performance'] if args.benchmark else [])):
-            group='browser-'+flow
-            entry=launch(group,[*browser,str(ROOT/'web/flows.py')],ROOT,run,scratch,timeout=300,env={'POS_QA_FLOW':flow},
-                         default='observed' if flow=='performance' else 'passed_fixture')
-            if flow=='performance': attach_metrics(entry,run/'browser-performance.json')
+        # Two stacks at a time, each with its own ports. Timings run alone at the end.
+        slots=Queue()
+        for slot in ('0','1'): slots.put(slot)
+        def flow_job(suite,flow):
+            slot=slots.get()
+            try:
+                return launch('browser-'+flow,[*browser,str(ROOT/'web'/suite)],ROOT,run,scratch,timeout=300,env={'POS_QA_FLOW':flow,'POS_QA_SLOT':slot})
+            finally: slots.put(slot)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            jobs=[pool.submit(flow_job,suite,flow) for suite,flow in BROWSER_FLOWS]
+            for job in jobs: record(job.result())
+        if args.benchmark:
+            entry=launch('browser-performance',[*browser,str(ROOT/'web/flows.py')],ROOT,run,scratch,timeout=300,env={'POS_QA_FLOW':'performance'},default='observed')
+            attach_metrics(entry,run/'browser-performance.json')
             record(entry)
     else:
-        for group in ('browser-suite','browser-journey','browser-reload','browser-lost-reply'):
+        for group in ('browser-suite',*('browser-'+flow for _,flow in BROWSER_FLOWS)):
             skipped(group,'not_run','Enable the isolated browser stack with --browser')
 
     system=platform.freedesktop_os_release().get('PRETTY_NAME') if sys.platform=='linux' else platform.platform()

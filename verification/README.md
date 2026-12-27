@@ -18,6 +18,7 @@ Without flags, verify.py runs the component groups, worker identity, offline acc
 | `tests/employees.test.cjs` | Assignment, PIN, lockout, worker switch and manager approval, sent directly to the server and engine |
 | `electron/run.sh <dir>` | The real Electron register in a namespace that has only loopback |
 | `web/flows.py` | Browser journeys by role and name, each checked against the synthetic database |
+| `web/extended.py` | Catalog, sizes, stock, VAT, two-window basket handoff, login and logout, setup, refunds, order search, cash difference |
 | `mutations.cjs` | Breaks eight rules in temporary copies and requires a check to notice each one |
 | `coverage.json`, `coverage_map.py` | Feature map. [COVERAGE-HE.md](COVERAGE-HE.md) is generated from it and from the evidence |
 
@@ -25,7 +26,7 @@ Without flags, verify.py runs the component groups, worker identity, offline acc
 
 - Component groups: Node 24, Python 3.11+. The encrypted checks need the native SQLCipher binding from `desktop/`. Network and disk faults need Linux user namespaces (`unshare`).
 - Electron: the runtime installed in `desktop/`, Xvfb, iproute2, dbus-run-session, gnome-keyring and Playwright for Node reachable through `NODE_PATH`. It runs with `--no-sandbox`, so the Chromium sandbox is not covered.
-- Browser: Docker, iproute2, curl, Chromium at /usr/bin/chromium, Python Playwright, the Web export and image from the [practice setup](../practice/README.md), and ports 19971-19973 free. Stacks run one after another because the ports are fixed.
+- Browser: Docker, iproute2, curl, Chromium at /usr/bin/chromium, Python Playwright, the Web export and image from the [practice setup](../practice/README.md), and ports 19971-19973 and 19981-19983 free. Two stacks run side by side, each from a private copy of the gateway. One suite alone: `POS_QA_FLOW=tax bash verification/run-browser.sh <existing dir> verification/web/extended.py`.
 
 ## Results
 

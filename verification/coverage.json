@@ -17,14 +17,16 @@
    "user_path": "מוצרים > חיפוש לפי שם",
    "preconditions": "תחנת דמה, נתונים סינתטיים",
    "expected": "מוצר בערוץ ובמיקום מופיע עם מחיר נכון",
-   "checks": [],
+   "checks": [
+    "WEB-30"
+   ],
    "groups": [
     "browser-suite"
    ],
    "tests": [
     "utils/catalog/__tests__/variant-lookup.test.ts"
    ],
-   "missing": "קטלוג גדול במסך המקוון, דפדוף, ריבוי ערוצים",
+   "missing": "אלפי מוצרים במסך המקוון, ריבוי ערוצים",
    "next": "ערכת קטלוג סינתטית של אלפי מוצרים ב־Medusa הזמני"
   },
   {
@@ -75,13 +77,15 @@
    "user_path": "מוצרים > מוצר > מידה וצבע > הוספה",
    "preconditions": "תחנת דמה, נתונים סינתטיים",
    "expected": "רק וריאנט יחיד ומלא נכנס לסל",
-   "checks": [],
+   "checks": [
+    "WEB-31"
+   ],
    "groups": [],
    "tests": [
     "utils/inventory/__tests__/location-stock.test.ts"
    ],
-   "missing": "מסלול דפדפן עם כמה וריאנטים. נתוני הדמה כוללים וריאנט אחד",
-   "next": "הוספת מוצר עם מידות לנתוני practice"
+   "missing": "תמונות, מוצר עם יותר משתי אפשרויות",
+   "next": "הרחבת מוצר הבדיקה"
   },
   {
    "id": "CAT-04",
@@ -211,7 +215,8 @@
    "checks": [
     "EMP-02.1",
     "EMP-02.2",
-    "WEB-07"
+    "WEB-07",
+    "WEB-55"
    ],
    "groups": [
     "identity"
@@ -291,14 +296,15 @@
    "preconditions": "קופה משויכת, קטלוג מקומי, ללא רשת",
    "expected": "אין החלפה באמצע משמרת, כל מכירה רשומה על העובד שלה",
    "checks": [
-    "EMP-04.2"
+    "EMP-04.2",
+    "WEB-50"
    ],
    "groups": [
     "offline-engine"
    ],
    "tests": [],
-   "missing": "החלפת עובד במסך ובאפליקציה המקוונת",
-   "next": "מסך החלפת עובד"
+   "missing": "החלפת עובד מהירה עם PIN באפליקציה המקוונת",
+   "next": "החלטת מוצר על מסך PIN"
   },
   {
    "id": "EMP-F",
@@ -375,7 +381,8 @@
    "expected": "נדחה גם ללא מסך",
    "checks": [
     "EMP-02.1",
-    "WEB-07"
+    "WEB-07",
+    "WEB-50"
    ],
    "groups": [
     "identity",
@@ -490,15 +497,17 @@
    "user_path": "ספירה שונה > סיבה > רישום",
    "preconditions": "משמרת פתוחה, עובד מחובר",
    "expected": "פער מוצג ונשמר עם סיבה",
-   "checks": [],
+   "checks": [
+    "WEB-64"
+   ],
    "groups": [
     "checkout-documents"
    ],
    "tests": [
     "utils/shifts/__tests__/demo-shift.test.ts"
    ],
-   "missing": "מסלול הסיבה בדפדפן. בקופה המקומית הפער מוצג (ELEC-05) ואין שדה סיבה",
-   "next": "בדיקת דפדפן לפער ספירה"
+   "missing": "סיבת פער בקופה המקומית",
+   "next": "שדה סיבה בקופה המקומית"
   },
   {
    "id": "SHF-05",
@@ -547,7 +556,8 @@
    "expected": "כמות וסכום תואמים לשרת",
    "checks": [
     "WEB-03",
-    "ELEC-02"
+    "ELEC-02",
+    "WEB-32"
    ],
    "groups": [
     "browser-suite",
@@ -556,8 +566,8 @@
    "tests": [
     "utils/catalog/__tests__/scan-cart.test.ts"
    ],
-   "missing": "שינוי כמות והסרה במסך עם אימות במסד",
-   "next": "הרחבת מסלול הדפדפן"
+   "missing": "לחיצות מהירות על פלוס, כמה מוצרים שונים בסל",
+   "next": "שרת התרגול מוכר SKU אחד בהזמנה. נדרש Medusa QA"
   },
   {
    "id": "CRT-02",
@@ -576,13 +586,15 @@
    "user_path": "תשלום > לקוח > קוד מבצע",
    "preconditions": "תחנת דמה, נתונים סינתטיים",
    "expected": "הסרת לקוח מסירה הטבה, אין כפל אסור",
-   "checks": [],
+   "checks": [
+    "WEB-63"
+   ],
    "groups": [],
    "tests": [
     "utils/payment/__tests__/source-price.test.ts"
    ],
-   "missing": "מבצעים במסך. בחירת לקוח נבדקה רק כחלק מהמכירה",
-   "next": "מבצע סינתטי בנתוני practice"
+   "missing": "תשלום על פריט מוזל, מבצע אוטומטי, הנחה ידנית",
+   "next": "שרת התרגול לא מוכר פריט מוזל. נדרש Medusa QA"
   },
   {
    "id": "CRT-03",
@@ -632,15 +644,18 @@
    "user_path": "קיוסק > מספר > קופה > תשלום",
    "preconditions": "תחנת דמה, נתונים סינתטיים",
    "expected": "הפריטים נשמרים, תשלום אחד סוגר את כל הנתיבים",
-   "checks": [],
+   "checks": [
+    "WEB-40",
+    "WEB-41"
+   ],
    "groups": [
     "practice"
    ],
    "tests": [
     "utils/payment/__tests__/pilotMultiLane.test.ts"
    ],
-   "missing": "מסלול דפדפן מקצה לקצה, מירוץ בין מסכים",
-   "next": "מסלול דפדפן בשתי חלונות"
+   "missing": "סל מאתר (Site checkout), מכשיר נייד",
+   "next": "מסלול Site checkout בדפדפן ומכשיר QA"
   },
   {
    "id": "CRT-05",
@@ -680,7 +695,9 @@
    "user_path": "סל > סיכום",
    "preconditions": "תחנת דמה, נתונים סינתטיים",
    "expected": "סכום הקופה זהה לשרת, מס מוצג בנפרד",
-   "checks": [],
+   "checks": [
+    "WEB-35"
+   ],
    "groups": [
     "browser-suite"
    ],
@@ -688,8 +705,8 @@
     "utils/payment/__tests__/source-price.test.ts",
     "utils/payment/__tests__/tender-total.test.ts"
    ],
-   "missing": "שיעור מס שונה מאפס מקצה לקצה. המוצר הסינתטי נמכר עם מס 0. הקופה המקומית לא מחשבת מס",
-   "next": "אזור עם מע״מ סינתטי והחלטה על מס באופליין"
+   "missing": "חישוב מע״מ בקופה, מחירים לפני מס, הקופה המקומית",
+   "next": "תיקון WEB-35 והרצה חוזרת. מחירים לפני מס דורשים Medusa QA"
   },
   {
    "id": "PAY-01",
@@ -799,14 +816,15 @@
    "preconditions": "משמרת פתוחה, עובד מחובר",
    "expected": "המכירה ממשיכה עם התשלום שאושר",
    "checks": [
-    "WEB-20"
+    "WEB-20",
+    "WEB-54"
    ],
    "groups": [],
    "tests": [
     "utils/payment/__tests__/demo-review.test.ts"
    ],
-   "missing": "המשך או ביטול מהמסך",
-   "next": "תיקון מסלול השחזור"
+   "missing": "המשך או ביטול מהמסך, גם אחרי התנתקות",
+   "next": "תיקון WEB-20 ו־WEB-54 והרצה חוזרת"
   },
   {
    "id": "PAY-05",
@@ -935,7 +953,9 @@
    "user_path": "אישור מכירה > הדפסה",
    "preconditions": "מדפסת מדומה מנותקת",
    "expected": "כשל הדפסה לא משנה את המכירה, העתק אחד",
-   "checks": [],
+   "checks": [
+    "WEB-60"
+   ],
    "groups": [
     "windows-shell"
    ],
@@ -943,8 +963,8 @@
     "utils/hardware/__tests__/receipt-copy.test.ts",
     "utils/hardware/__tests__/receipt-printer.test.ts"
    ],
-   "missing": "מסלול דפדפן ומדפסת פיזית",
-   "next": "מדפסת בסביבת QA"
+   "missing": "מדפסת פיזית, העתק אחרי מסירה",
+   "next": "ציוד QA"
   },
   {
    "id": "RFD-01",
@@ -992,7 +1012,8 @@
    "preconditions": "הזמנה נמסרה",
    "expected": "מלאי חוזר פעם אחת, החזר עד הסכום המקורי",
    "checks": [
-    "WEB-05"
+    "WEB-05",
+    "WEB-61"
    ],
    "groups": [
     "checkout-documents"
@@ -1089,13 +1110,17 @@
    "user_path": "מוצר > מלאי",
    "preconditions": "תחנת דמה, נתונים סינתטיים",
    "expected": "הכמות תואמת למיקום הקופה",
-   "checks": [],
+   "checks": [
+    "WEB-31",
+    "WEB-33",
+    "WEB-34"
+   ],
    "groups": [],
    "tests": [
     "utils/inventory/__tests__/location-stock.test.ts"
    ],
-   "missing": "הצגת הכמות במסך, מלאי שנגמר לפני תשלום",
-   "next": "תרחיש דפדפן עם מלאי 0"
+   "missing": "חזרה לקופה פעילה אחרי תשלום שנדחה בגלל מלאי",
+   "next": "תיקון WEB-34 והרצה חוזרת"
   },
   {
    "id": "STK-02",
@@ -1171,13 +1196,15 @@
    "user_path": "מספר > אימות תשלום > יציאה",
    "preconditions": "הזמנה מוכנה",
    "expected": "ללא תשלום אין יציאה, מסירה אחת",
-   "checks": [],
+   "checks": [
+    "WEB-42"
+   ],
    "groups": [
     "practice"
    ],
    "tests": [],
-   "missing": "מסלול דפדפן",
-   "next": "מסלול דפדפן בשתי חלונות"
+   "missing": "מכשיר לקוח ושער פיזי",
+   "next": "מכשיר QA"
   },
   {
    "id": "SYN-01",
@@ -1356,13 +1383,14 @@
    "preconditions": "קופה הופעלה קודם",
    "expected": "הקופה נפתחת",
    "checks": [
-    "WEB-00"
+    "WEB-00",
+    "WEB-53"
    ],
    "groups": [
     "browser-cold-start"
    ],
    "tests": [],
-   "missing": "Service Worker או החלטה ש־Web מקוון בלבד",
+   "missing": "Service Worker או החלטה ש־Web מקוון בלבד, ושמירת כניסה בנפילת שרת קצרה",
    "next": "החלטת מוצר"
   },
   {
@@ -1430,15 +1458,17 @@
    "user_path": "הגדרות > דוחות סגורים",
    "preconditions": "משמרת סגורה",
    "expected": "הדוח השמור זהה לסגירה",
-   "checks": [],
+   "checks": [
+    "WEB-64"
+   ],
    "groups": [
     "checkout-documents"
    ],
    "tests": [
     "utils/shifts/__tests__/demo-history.test.ts"
    ],
-   "missing": "מסלול דפדפן",
-   "next": "הרחבת מסלול הדפדפן"
+   "missing": "היסטוריה של ימים רבים",
+   "next": "נתוני משמרות סינתטיים"
   },
   {
    "id": "RPT-02",
@@ -1456,11 +1486,13 @@
    "user_path": "הזמנות > סטטוס ותאריך",
    "preconditions": "תחנת דמה, נתונים סינתטיים",
    "expected": "הזמנה נמצאת לפי מספר, סטטוס ותאריך",
-   "checks": [],
+   "checks": [
+    "WEB-62"
+   ],
    "groups": [],
    "tests": [],
-   "missing": "חיפוש וסינון. ב־WEB-21 נבדקה רק פתיחת הזמנה מהרשימה",
-   "next": "הרחבת מסלול הדפדפן"
+   "missing": "סינון לפי תאריך, דפדוף בהרבה הזמנות",
+   "next": "ערכת הזמנות סינתטית"
   },
   {
    "id": "SET-01",
@@ -1479,11 +1511,13 @@
    "user_path": "כניסה ראשונה > אשף",
    "preconditions": "חשבון חדש",
    "expected": "הקופה נשמרת עם ערוץ, אזור ומיקום",
-   "checks": [],
+   "checks": [
+    "WEB-51"
+   ],
    "groups": [],
    "tests": [],
-   "missing": "כל המסלול. סביבת התרגול מגיעה מוגדרת",
-   "next": "כניסה ידנית מול Medusa הזמני"
+   "missing": "יצירת ערוץ, אזור או מיקום חדשים מהאשף",
+   "next": "מסלול יצירה ב־Medusa הזמני"
   },
   {
    "id": "SET-02",
@@ -1526,11 +1560,15 @@
    "user_path": "הגדרות > יציאה",
    "preconditions": "משמרת פתוחה, עובד מחובר",
    "expected": "הטיוטה מתנתקת מהמשתמש הקודם",
-   "checks": [],
+   "checks": [
+    "WEB-50",
+    "WEB-51",
+    "WEB-52"
+   ],
    "groups": [],
    "tests": [],
-   "missing": "כל המסלול",
-   "next": "מסלול דפדפן עם שני משתמשים"
+   "missing": "סל פתוח בזמן התנתקות",
+   "next": "תיקון WEB-52 והרצה חוזרת"
   },
   {
    "id": "HW-01",
@@ -1776,7 +1814,12 @@
   "EMP-04.1": "לחסום מכירה אחרי תשובת unauthorized, ולקבל ביטול הרשאה גם במשמרת פתוחה",
   "WEB-00": "החלטת מוצר: Service Worker, או Web כמסלול מקוון בלבד",
   "WEB-10": "להגדיר lang=he ו־dir=rtl, ולהוסיף accessibilityRole ושם לפקדים ברשימה",
-  "WEB-20": "להוסיף במסך Check payment status פעולה להמשך או לביטול של ניסיון שאושר"
+  "WEB-20": "להוסיף במסך Check payment status פעולה להמשך או לביטול של ניסיון שאושר",
+  "WEB-34": "להבחין בין דחייה בגלל מלאי לבין תשלום לא ידוע, להציג את הסיבה, ולאפשר לנסות שוב או לבטל",
+  "WEB-35": "להעביר את כתובת הסניף (country_code) כבר ביצירת הטיוטה. api/hooks/draft-orders.tsx, useGetOrSetDraftOrderId",
+  "WEB-52": "בהתנתקות לבטל את הטיוטה ולשחרר מלאי, או לשמור אותה לעובד. contexts/auth.tsx, logout",
+  "WEB-53": "למחוק את הכניסה רק בתשובת 401, לא בכל שגיאת רשת. contexts/auth.tsx, loadAuthState",
+  "WEB-54": "לחסום התנתקות כשיש תשלום פתוח, או להחזיר אליו אחרי כניסה. contexts/auth.tsx, logout"
  },
  "targets": {
   "windows-x64": {

@@ -18,6 +18,12 @@ const connectionString = fs.readFileSync('/lab/medusa-config.js', 'utf8').match(
     (SELECT coalesce(sum(amount),0) FROM refund WHERE deleted_at IS NULL)::float refunded,
     (SELECT count(*) FROM fulfillment WHERE delivered_at IS NOT NULL)::int deliveries,
     (SELECT count(*) FROM qa_pos.register WHERE doc IS NOT NULL)::int documents,
+    (SELECT count(*) FROM qa_pos.attempts)::int attempts,
+    (SELECT coalesce(sum(quantity),0) FROM reservation_item WHERE deleted_at IS NULL)::float "allReserved",
+    (SELECT coalesce(json_agg(l.variant_sku || ' x' || i.quantity::int || ' @' || l.unit_price::float ORDER BY l.variant_sku), '[]') FROM "order" o
+      JOIN order_item i ON i.order_id = o.id AND i.version = o.version AND i.deleted_at IS NULL AND i.quantity > 0
+      JOIN order_line_item l ON l.id = i.item_id AND l.deleted_at IS NULL
+      WHERE o.is_draft_order AND o.deleted_at IS NULL) "draftLines",
     (SELECT count(*) FROM qa_pos.shifts)::int shifts,
     (SELECT count(*) FROM qa_pos.shifts WHERE closed IS NOT NULL)::int "closedShifts"`)
   const { rows: [stock] } = await db.query('SELECT stocked_quantity::float stocked, reserved_quantity::float reserved FROM inventory_level WHERE deleted_at IS NULL AND inventory_item_id=$1', [seed.inventory])
