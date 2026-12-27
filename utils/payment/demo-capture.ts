@@ -1,3 +1,4 @@
+import { practiceLineTotal } from '../catalog/migration-practice';
 import { z } from 'zod/v4';
 
 const key = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/);
@@ -38,7 +39,7 @@ function shape(input: CaptureIdentity) {
   const id = identity.parse(input);
   id.lines.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   requireMatch(new Set(id.lines.map((x) => x.id)).size === id.lines.length);
-  requireMatch(id.lines.reduce((a, x) => a + x.quantity, 0) * 100000 === id.amount);
+  requireMatch(practiceLineTotal(id.lines.reduce((a, x) => a + x.quantity, 0), id.amount));
   return id;
 }
 function proof(raw: unknown, scope: CaptureIdentity) {

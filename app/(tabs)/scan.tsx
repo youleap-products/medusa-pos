@@ -27,16 +27,28 @@ import { useRef, useState } from 'react';
 import { Keyboard, ScrollView, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-type ScanResult = { input: string; salesChannelId: string; matches: VariantMatch[]; selectedId: string | null };
+import { usePracticeCatalog, usePracticeAdd, scan, prepareScanned } from '@/components/lab/MigrationPractice';
+
+type ScanResult = {
+  migration: ReturnType<typeof usePracticeCatalog>;
+  input: string;
+  salesChannelId: string;
+  matches: VariantMatch[];
+  selectedId: string | null;
+};
 
 export default function ScanScreen() {
   const focused = useIsFocused();
+  const migration = usePracticeCatalog();
+  const practice = usePracticeAdd();
   const [permission, requestPermission] = useCameraPermissions();
   const { data: settings } = useSettings();
   const salesChannelId = settings?.sales_channel?.id;
   const sdk = useMedusaSdk();
   const { medusaUrl } = useAuthenticated();
-  const showHid = __DEV__ && process.env.EXPO_PUBLIC_POS_HID_LAB === '1' &&
+  const showHid =
+    __DEV__ &&
+    process.env.EXPO_PUBLIC_POS_HID_LAB === '1' &&
     allowDemoDelivery(simulatedTerminal, process.env.EXPO_PUBLIC_POS_PICKUP_LAB, medusaUrl);
   const [checkingCart, setCheckingCart] = useState(false);
   const [inspectCart, setInspectCart] = useState(false);
@@ -83,8 +95,10 @@ export default function ScanScreen() {
     setFeedback(null);
 
     try {
-      const matches = await lookup.mutateAsync({ input: term, source, salesChannelId });
-      setResult({ input: term, matches, salesChannelId, selectedId: getInitialScanSelection(matches) });
+      const matches = migration?.location
+        ? await scan(migration, term)
+        : await lookup.mutateAsync({ input: term, source, salesChannelId });
+      setResult({ migration, input: term, matches, salesChannelId, selectedId: getInitialScanSelection(matches) });
     } catch (error) {
       setFeedback(error instanceof CatalogLookupError ? error.message : 'Catalog lookup failed. Try again.');
     } finally {
@@ -96,7 +110,7 @@ export default function ScanScreen() {
     if (!focused || !result || result !== pendingResult.current || addInFlight.current || lookupInFlight.current) {
       return;
     }
-    if (salesChannelId !== result.salesChannelId) {
+    if (salesChannelId !== result.salesChannelId || result.migration !== migration) {
       setResult(null);
       setFeedback('The register sales channel changed. Search again before adding an item.');
       return;
@@ -111,7 +125,8 @@ export default function ScanScreen() {
     setCheckingCart(true);
     setFeedback(null);
     try {
-      await addVerifiedScan(match.variant.id, result.salesChannelId, {
+      const variantId = migration?.location ? await prepareScanned(practice, migration, match) : match.variant.id;
+      await addVerifiedScan(variantId, result.salesChannelId, {
         activeId: () => draftOrderStorage.get(),
         read: async (id) => {
           const { draft_order } = await sdk.admin.draftOrder.retrieve(id, {
@@ -120,7 +135,7 @@ export default function ScanScreen() {
           return draft_order;
         },
         add: async () => {
-          const response = await addToDraftOrder.mutateAsync({ items: [{ quantity: 1, variant_id: match.variant.id }] });
+          const response = await addToDraftOrder.mutateAsync({ items: [{ quantity: 1, variant_id: variantId }] });
           return response.draft_order_preview?.id;
         },
       });
@@ -292,11 +307,7 @@ export default function ScanScreen() {
                     );
                   })}
                 </ScrollView>
-                <Button
-                  isPending={checkingCart}
-                  disabled={!selectedId || busy}
-                  onPress={() => void addSelected()}
-                >
+                <Button isPending={checkingCart} disabled={!selectedId || busy} onPress={() => void addSelected()}>
                   Add one to cart
                 </Button>
               </>

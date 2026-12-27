@@ -1,0 +1,258 @@
+{
+  "mode": "synthetic-first",
+  "gate_rule": "Fixture evidence never closes a platform, provider or release gate.",
+  "scenarios": [
+    {
+      "id": "POS-OFF-01",
+      "area": "אופליין",
+      "exercise": "כיבוי WAN ו־DNS לפני אתחול לאחר שיוך",
+      "acceptance": "קופה מקומית נפתחת, עובד מזדהה, מוכר במזומן ומדפיס אם מופעל. פתיחה ראשונה ללא שיוך מציגה דרישת הפעלה.",
+      "baseline_groups": [
+        "offline-engine",
+        "browser-suite"
+      ],
+      "required_gate": "qa-on-device"
+    },
+    {
+      "id": "POS-OFF-02",
+      "area": "סנכרון",
+      "exercise": "תשובה אבודה אחרי commit וריפליי מאותו מזהה",
+      "acceptance": "הזמנה, תשלום ומסמך אחד, שתי יחידות מלאי מנוכות. ריפליי לאחר אתחול של שני הצדדים.",
+      "baseline_groups": [
+        "offline-sync"
+      ],
+      "required_gate": "medusa-pilot"
+    },
+    {
+      "id": "POS-OFF-03",
+      "area": "שרידות",
+      "exercise": "קריסה לפני ואחרי commit",
+      "acceptance": "סל או עסקה חוזרים בשלמותם. שחזור מסמך מפיק העתק אחד בלי להפעיל שוב תשלום.",
+      "baseline_groups": [
+        "offline-crash",
+        "offline-engine"
+      ],
+      "required_gate": "qa-on-device"
+    },
+    {
+      "id": "POS-OFF-04",
+      "area": "תשלומים",
+      "exercise": "מסוף אישר והתשובה לקופה אבדה",
+      "acceptance": "בירור לפי אסמכתה מקורית, ללא חיוב חוזר. תוצאה לא ברורה נשארת לבירור.",
+      "baseline_groups": [
+        "offline-engine",
+        "offline-crash"
+      ],
+      "required_gate": "hyp-approved-sandbox"
+    },
+    {
+      "id": "POS-OFF-05",
+      "area": "קטלוג ומלאי",
+      "exercise": "קטלוג מתחלף במהלך סל ושתי עמדות רוצות יחידה אחרונה",
+      "acceptance": "הסל שומר מדיניות מחיר מוסכמת. snapshot שגוי לא מחליף גרסה תקינה. אין מכירה מעבר להקצאה המקומית.",
+      "baseline_groups": [
+        "offline-engine",
+        "offline-sync"
+      ],
+      "required_gate": "two-register-fixture"
+    },
+    {
+      "id": "POS-OFF-06",
+      "area": "אחסון",
+      "exercise": "מסד, WAL וגיבוי מועברים למכשיר לא מורשה",
+      "acceptance": "לא מתקבלים נתונים קריאים. מפתח חסר נועל פתיחה. שחזור וגידור זהות נבדקים על מערכות היעד.",
+      "baseline_groups": [
+        "encrypted-storage"
+      ],
+      "required_gate": "qa-on-device"
+    },
+    {
+      "id": "POS-OFF-07",
+      "area": "סנכרון",
+      "exercise": "10,000 אירועים ממתינים, דיסק מלא ועדכון נכשל",
+      "acceptance": "קופה מגיבה תחת סנכרון. אירוע שגוי מבודד, היתרה מתיישבת, והתור נשמר בשדרוג ובשחזור.",
+      "baseline_groups": [
+        "offline-sync"
+      ],
+      "required_gate": "load-and-storage-fault"
+    },
+    {
+      "id": "POS-OFF-08",
+      "area": "ביצועים",
+      "exercise": "100,000 וריאנטים וקצב קופה פעיל",
+      "acceptance": "p95 לפי ה־PRD. מדידות מנוע, ממשק, הדפסה וספק מובאות בנפרד.",
+      "baseline_groups": [
+        "performance"
+      ],
+      "required_gate": "pilot-hardware"
+    },
+    {
+      "id": "POS-OFF-09",
+      "area": "אינטגרציה",
+      "exercise": "ייצוא מדמה מקומית ל־Medusa",
+      "acceptance": "מחיר, מיקום, עסקה, תשלום ותנועת מלאי תואמים לקופה. ראיות לכל פלטפורמה וציוד.",
+      "baseline_groups": [
+        "browser-suite",
+        "offline-sync"
+      ],
+      "required_gate": "medusa-pilot"
+    },
+    {
+      "id": "POS-EMP-01",
+      "area": "עובדים",
+      "exercise": "הפעלת עמדה ושיוך לסניף",
+      "acceptance": "שיוך מאושר לעמדה אחת, לחשבון עובד ולסניף. קוד חד־פעמי מוגבל בזמן ובשימוש.",
+      "baseline_groups": [],
+      "required_gate": "identity-provider-fixture"
+    },
+    {
+      "id": "POS-EMP-02",
+      "area": "עובדים",
+      "exercise": "כניסה מקוונת והרשאות קופאי ומנהל",
+      "acceptance": "כניסת עובד תקין, חסימת עובד מסניף אחר והגבלת ניסיונות. אין תיעוד PIN או סיסמה.",
+      "baseline_groups": [
+        "identity"
+      ],
+      "required_gate": "identity-provider-fixture"
+    },
+    {
+      "id": "POS-EMP-03",
+      "area": "עובדים",
+      "exercise": "אתחול אופליין עם עובד מאושר, עובד חדש והרשאה שפגה",
+      "acceptance": "הרשאה מקומית תקפה מאפשרת פעולות בתחום שהוקצה. עובד חדש או הרשאה שפגה חוסמים את העסקה.",
+      "baseline_groups": [
+        "offline-engine",
+        "identity"
+      ],
+      "required_gate": "qa-on-device"
+    },
+    {
+      "id": "POS-EMP-04",
+      "area": "עובדים",
+      "exercise": "החלפת קופאי כשיש סל או תשלום לא ודאי",
+      "acceptance": "הסל והיומן נשמרים. תשלום לא ודאי חוסם העברה. אחרי חיבור ביטול הרשאה חל לפני פעולה נוספת.",
+      "baseline_groups": [
+        "offline-engine"
+      ],
+      "required_gate": "identity-provider-fixture"
+    },
+    {
+      "id": "POS-EMP-05",
+      "area": "עובדים",
+      "exercise": "אישור מנהל לפעולה חריגה",
+      "acceptance": "אישור מזוהה לפעולה אחת, לסכום ולעסקה הנכונים, עם יומן קופאי ומאשר.",
+      "baseline_groups": [
+        "identity"
+      ],
+      "required_gate": "identity-provider-fixture"
+    },
+    {
+      "id": "POS-FLOW-01",
+      "area": "קטלוג",
+      "exercise": "בחירת ערוץ ומיקום, חיפוש וסריקה",
+      "acceptance": "מוצר מופיע ברשימה ובברקוד, מחיר ומלאי תואמים למיקום. עמימות לא מוסיפה פריט אוטומטית.",
+      "baseline_groups": [
+        "browser-suite"
+      ],
+      "required_gate": "medusa-pilot"
+    },
+    {
+      "id": "POS-FLOW-02",
+      "area": "עסקה",
+      "exercise": "פתיחת משמרת, סריקה, סל ותשלום מפוצל",
+      "acceptance": "סכום יחידות והיתרה נכונים. נרשמים הזמנה אחת, חלקי תשלום תואמים וקבלה מדומה.",
+      "baseline_groups": [
+        "browser-suite",
+        "checkout-documents"
+      ],
+      "required_gate": "qa-on-device"
+    },
+    {
+      "id": "POS-FLOW-03",
+      "area": "מסירה",
+      "exercise": "איסוף והשלמת מסירה",
+      "acceptance": "ההזמנה המקורית נמסרת פעם אחת. סריקה חוזרת אינה יוצרת מסירה או מלאי כפולים.",
+      "baseline_groups": [
+        "checkout-documents"
+      ],
+      "required_gate": "workflow-browser"
+    },
+    {
+      "id": "POS-FLOW-04",
+      "area": "החזר",
+      "exercise": "החזר חלקי, מלא ומעבר סניף לפי מדיניות",
+      "acceptance": "החזר קשור להזמנה ולתשלום המקוריים. מגבלות אישור ושמירת תנאי המחיר נבדקות.",
+      "baseline_groups": [
+        "checkout-documents",
+        "offline-crash"
+      ],
+      "required_gate": "workflow-browser"
+    },
+    {
+      "id": "POS-FLOW-05",
+      "area": "משמרת",
+      "exercise": "דוח X ו־Z, ספירה וחריגה",
+      "acceptance": "המזומן הצפוי, הכרטיסים, ההחזרים והפרשי הספירה מתאימים ליומן, כולל אירועים שממתינים לסנכרון.",
+      "baseline_groups": [
+        "checkout-documents",
+        "identity"
+      ],
+      "required_gate": "workflow-browser"
+    },
+    {
+      "id": "POS-FLOW-06",
+      "area": "אינטגרציית מכירה",
+      "exercise": "העברת טיוטה מאתר, קיוסק או סוכן לעמדה",
+      "acceptance": "מפעיל, ארגון, לקוח וסניף מזוהים. הסל נשמר בבידוד וכולל אישור מעבר ועקבות פעילות.",
+      "baseline_groups": [],
+      "required_gate": "workflow-browser"
+    },
+    {
+      "id": "POS-HW-01",
+      "area": "ציוד",
+      "exercise": "סורק, מדפסת, מגירה, מסוף ונפילה",
+      "acceptance": "PDF בעברית, הדמיית ציוד ולאחר מכן בדיקה פיזית לפי דגם. התאוששות ללא הפעלה חוזרת.",
+      "baseline_groups": [
+        "windows-shell"
+      ],
+      "required_gate": "qa-on-device"
+    },
+    {
+      "id": "POS-PLAT-01",
+      "area": "פלטפורמות",
+      "exercise": "Windows x64, Android ARM64 ודפדפן",
+      "acceptance": "התקנה, הפעלה, שיוך, עסקה והתאוששות. סטטוס נפרד לכל OS ודגם.",
+      "baseline_groups": [
+        "windows-shell",
+        "browser-suite"
+      ],
+      "required_gate": "qa-on-device"
+    },
+    {
+      "id": "POS-UI-01",
+      "area": "עיצוב ונגישות",
+      "exercise": "מקלדת, מגע, קורא מסך ו־RTL",
+      "acceptance": "ניווט תפעולי, יעדי מגע, ניגודיות, פוקוס נראה, חיווי אופליין וחיווי טעויות.",
+      "baseline_groups": [],
+      "required_gate": "accessibility-review"
+    },
+    {
+      "id": "POS-AGT-01",
+      "area": "סוכנים",
+      "exercise": "סוכן בדיקה בודק מוצר, סל ועסקה מדומה",
+      "acceptance": "סביבה מסומנת ומבודדת, שמות נגישים ו־test IDs, פעולה ניתנת למעקב ואימות במבחן דטרמיניסטי.",
+      "baseline_groups": [
+        "browser-suite"
+      ],
+      "required_gate": "agent-rehearsal"
+    },
+    {
+      "id": "POS-AGT-02",
+      "area": "סוכנים",
+      "exercise": "סוכן מכירות מכין טיוטה להעברה לקופה",
+      "acceptance": "הרשאות לפי סניף, פעולות תחומות, טיוטה מתועדת ואישור אנושי לפעולות הכספיות.",
+      "baseline_groups": [],
+      "required_gate": "approved-operator-pilot"
+    }
+  ]
+}

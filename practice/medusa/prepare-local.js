@@ -1,0 +1,17 @@
+const {Modules,ContainerRegistrationKeys:K}=require('@medusajs/framework/utils')
+const a=require('node:assert/strict'),s=require('./seed.json'),fs=require('node:fs')
+exports.default=async({container:c})=>{
+ const db=c.resolve(K.PG_CONNECTION),ff=c.resolve(Modules.FULFILLMENT)
+ a.equal((await db('order').count('* as n'))[0].n,'0')
+ const providers=await db('fulfillment_provider').select('id')
+ console.log('PROVIDERS',providers.map(x=>x.id))
+ a.ok(providers.some(x=>x.id==='manual_manual'))
+ const set=await ff.createFulfillmentSets({name:'Synthetic pickup',type:'pickup'})
+ const zone=await ff.createServiceZones({name:'Demo only',fulfillment_set_id:set.id,geo_zones:[{type:'country',country_code:'il'}]})
+ const option=await ff.createShippingOptions({name:'Demo pickup',price_type:'flat',service_zone_id:zone.id,shipping_profile_id:s.profile,provider_id:'manual_manual',type:{label:'Demo pickup',code:'pickup',description:'Synthetic local pickup'},data:{}})
+ await db.raw("create schema qa_pos")
+ await db.raw("create table qa_pos.migration_variants (source_key text primary key, variant text unique not null, inventory text unique not null, amount integer not null check(amount > 0))")
+ await db.raw(`create table qa_pos.sales(ref text primary key, draft text unique,state text not null, amount integer not null,qty integer not null, method text not null, outcome text not null,attempts integer not null default 0,confirmation text,doc jsonb,drawer integer not null default 0)`)
+ fs.writeFileSync('pickup.json',JSON.stringify({id:option.id}),{flag:'wx'})
+ console.log('PASS isolated stock and manual fulfillment configured')
+}

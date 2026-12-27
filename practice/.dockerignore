@@ -1,0 +1,15 @@
+**
+!medusa/
+!medusa/**
+!gateway/
+!gateway/container-start.sh
+**/node_modules
+**/db
+**/home
+**/pg
+**/*.log
+**/.env*
+**/seed.json
+**/private-test-pass
+**/catalog-bridge-key
+**/transfer

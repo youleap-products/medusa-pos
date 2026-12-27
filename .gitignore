@@ -37,3 +37,23 @@ yarn-error.*
 *.tsbuildinfo
 
 app-example
+
+# POS training environments and proof runs
+/verification/runs/
+/practice/gateway/transfer/
+/practice/medusa/pg/
+/practice/medusa/db/
+/practice/medusa/home/
+/practice/medusa/*.log
+/practice/medusa/*.json
+!/practice/medusa/package.json
+!/practice/medusa/package-lock.json
+!/practice/medusa/tsconfig.json
+private-test-pass
+catalog-bridge-key
+seed.json
+__pycache__/
+*.sqlite*
+/windows/*.zip
+/windows/Tests/home-report-*/
+/practice/manager-contract-*/

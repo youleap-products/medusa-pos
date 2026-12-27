@@ -1,6 +1,13 @@
-# You POS · HYP
+# Youleap POS
 
-Private integration workspace for the HYP register track. The active branch is `hyp/integration`. The imported `development` branch is the comparison baseline. The original Windows and Web work stays in its own repository. This branch also has a separate [HYP Electron demo shell](desktop/README.md) that reuses the existing local register without importing or modifying the other desktop track.
+The integration branch preserves the existing unified history through `040122e`, including the HYP and offline work from `97bd62e` and the POS suite from `8aa515b`. Use a dedicated training checkout and synthetic data. No release acceptance is implied.
+
+- [Web practice register and read-only Migrationtest bridge](practice/README.md) with Expo source for Products, Scan and simulated checkout.
+- [Windows x64 Electron shell, installer and HomeTrace checks](windows/README.md) for the forwarded practice host.
+- [Verification commands](verification/README.md), [Claude Code assignment](verification/CLAUDE-HANDOFF.md) and [progress report](verification/CLAUDE-REPORT.md).
+- [HYP Electron demo and offline cashier](desktop/README.md). This remains a separate training mode.
+
+## HYP pilot
 
 [Run the Hebrew register simulator and the shift walkthrough](HYP-PILOT.md)
 

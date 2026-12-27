@@ -1,0 +1,22 @@
+<!doctype html><html dir="rtl" lang="he"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Youleap POS</title>
+<style>
+body{background:#edf2f5;margin:0;color:#111;font:16px/1.45 Arial,sans-serif;text-align:center}
+article{width:68mm;box-sizing:border-box;padding:8mm 3mm;margin:16px auto;background:#fff;box-shadow:0 4px 16px #0001}
+h1{font-size:22px;margin:0}h2{font-size:16px;margin:6px 0}hr{border:0;border-top:1px dashed #333;margin:16px 0}
+p{display:flex;justify-content:space-between;margin:6px 0}bdi{font-variant-numeric:tabular-nums}
+button{background:#00675e;color:white;padding:13px 24px;border:0;border-radius:10px;cursor:pointer;font:bold 17px Arial}button:disabled{opacity:.6}
+aside,output{display:block;padding:0 18px 10px;color:#214053;font-size:15px}
+section{margin:8px 18px;border-top:1px solid #c3d0d7;padding:12px 0;font-size:14px}section button{background:#274764;font-size:15px;padding:10px 16px}output{padding-top:6px}@media print{section,aside,output,button{display:none}body{background:white}article{width:100%;max-width:68mm;margin:0 auto;box-shadow:none;padding:2mm;font-size:10pt}@page{margin:2mm}}
+</style></head><body>
+<article><h1 dir="ltr">Youleap POS</h1><h2>הדפסת ניסיון בלבד</h2>אין תוקף חשבונאי<hr>
+<p>פריט בדיקה <bdi>00123456</bdi></p>
+<p>כמות <bdi>1</bdi></p><p>מחיר יחידה <bdi dir="ltr">₪ 1,000.00</bdi></p>
+<hr><p><strong>סכום לדוגמה</strong><bdi dir="ltr">₪ 1,000.00</bdi></p><hr>
+בדיקת עברית ואנגלית<br>אבגדה · <bdi>ABC 123</bdi><br>לא בוצע חיוב</article>
+<aside>יש לבחור מדפסת וגודל נייר בחלון ההדפסה.</aside>
+<button id="print">פתיחת חלון הדפסה</button><output role="status"></output>
+<section><button id="exercise">הדמיית תקלה במדפסת ופתיחת מגירה</button>
+<output id="result" role="status">בדיקה נפרדת עם אישור דמה. אין הפעלה של ציוד פיזי.</output></section>
+<script src="receipt.js"></script></body></html>

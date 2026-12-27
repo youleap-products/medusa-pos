@@ -1,5 +1,6 @@
 import SitePanel from '@/components/lab/SitePanel';
 import HandoffPanel from '@/components/lab/HandoffPanel';
+import { Controls, ProductsGrid, usePracticeCatalog } from '@/components/lab/MigrationPractice';
 import MigrationPanel from '@/components/lab/MigrationPanel';
 import { useProducts } from '@/api/hooks/products';
 import { CircleAlert } from '@/components/icons/circle-alert';
@@ -42,6 +43,7 @@ const ProductPlaceholder: React.FC<{ index: number; numColumns: number }> = ({ i
 };
 
 export default function ProductsScreen() {
+  const migration = usePracticeCatalog();
   const settings = useSettings();
   const numColumns = useBreakpointValue({ base: 2, md: 3, xl: 4 });
   const [searchQuery, setSearchQuery] = React.useState('');
@@ -141,57 +143,64 @@ export default function ProductsScreen() {
         <View className="flex-row flex-wrap items-center gap-2">
           <SitePanel />
           <HandoffPanel />
-          <MigrationPanel />
+          {!migration && <MigrationPanel />}
         </View>
       )}
-      <SearchInput value={searchQuery} onChangeText={setSearchQuery} placeholder="Search products..." />
+      {migration && <Controls />}
+      {migration?.location ? (
+        <ProductsGrid current={migration} key={migration.location} />
+      ) : (
+        <>
+          <SearchInput value={searchQuery} onChangeText={setSearchQuery} placeholder="Search products..." />
 
-      <FlashList
-        data={data}
-        numColumns={numColumns}
-        renderItem={renderProduct}
-        keyExtractor={(item) => item.id}
-        refreshing={productsQuery.isRefetching}
-        ItemSeparatorComponent={() => <View className="h-6 w-full" />}
-        automaticallyAdjustKeyboardInsets
-        ListEmptyComponent={
-          <View className="mt-60 flex-1 items-center">
-            <CircleAlert size={24} />
-            <Text className="mt-2 text-center text-xl">No products match{'\n'}the search</Text>
-          </View>
-        }
-        ListFooterComponent={
-          productsQuery.isFetchingNextPage ? (
-            <View className="gap-6">
-              <View className="flex-row">
-                {Array.from({ length: numColumns }, (_, index) => (
-                  <ProductPlaceholder key={index} index={index} numColumns={numColumns} />
-                ))}
+          <FlashList
+            data={data}
+            numColumns={numColumns}
+            renderItem={renderProduct}
+            keyExtractor={(item) => item.id}
+            refreshing={productsQuery.isRefetching}
+            ItemSeparatorComponent={() => <View className="h-6 w-full" />}
+            automaticallyAdjustKeyboardInsets
+            ListEmptyComponent={
+              <View className="mt-60 flex-1 items-center">
+                <CircleAlert size={24} />
+                <Text className="mt-2 text-center text-xl">No products match{'\n'}the search</Text>
               </View>
-              <View className="flex-row">
-                {Array.from({ length: numColumns }, (_, index) => (
-                  <ProductPlaceholder key={index} index={index} numColumns={numColumns} />
-                ))}
-              </View>
-              <View className="flex-row">
-                {Array.from({ length: numColumns }, (_, index) => (
-                  <ProductPlaceholder key={index} index={index} numColumns={numColumns} />
-                ))}
-              </View>
-            </View>
-          ) : null
-        }
-        onRefresh={() => {
-          productsQuery.refetch();
-        }}
-        onEndReached={() => {
-          if (productsQuery.hasNextPage && !productsQuery.isFetchingNextPage) {
-            productsQuery.fetchNextPage();
-          }
-        }}
-        showsVerticalScrollIndicator={false}
-        keyboardDismissMode="on-drag"
-      />
+            }
+            ListFooterComponent={
+              productsQuery.isFetchingNextPage ? (
+                <View className="gap-6">
+                  <View className="flex-row">
+                    {Array.from({ length: numColumns }, (_, index) => (
+                      <ProductPlaceholder key={index} index={index} numColumns={numColumns} />
+                    ))}
+                  </View>
+                  <View className="flex-row">
+                    {Array.from({ length: numColumns }, (_, index) => (
+                      <ProductPlaceholder key={index} index={index} numColumns={numColumns} />
+                    ))}
+                  </View>
+                  <View className="flex-row">
+                    {Array.from({ length: numColumns }, (_, index) => (
+                      <ProductPlaceholder key={index} index={index} numColumns={numColumns} />
+                    ))}
+                  </View>
+                </View>
+              ) : null
+            }
+            onRefresh={() => {
+              productsQuery.refetch();
+            }}
+            onEndReached={() => {
+              if (productsQuery.hasNextPage && !productsQuery.isFetchingNextPage) {
+                productsQuery.fetchNextPage();
+              }
+            }}
+            showsVerticalScrollIndicator={false}
+            keyboardDismissMode="on-drag"
+          />
+        </>
+      )}
     </Layout>
   );
 }

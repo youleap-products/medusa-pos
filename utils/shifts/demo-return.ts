@@ -1,3 +1,4 @@
+import { practiceLineTotal } from '../catalog/migration-practice';
 import { z } from 'zod/v4';
 
 const key = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/);
@@ -75,7 +76,7 @@ function same(a: ReturnIdentity, b: ReturnIdentity) {
     a.lines.length === b.lines.length &&
     new Set(b.lines.map((x) => x.id)).size === b.lines.length &&
     b.lines.every((x) => lines.get(x.id) === x.quantity) &&
-    a.lines.reduce((t, x) => t + x.quantity, 0) * 100000 === a.amount
+    practiceLineTotal(a.lines.reduce((t, x) => t + x.quantity, 0), a.amount)
   );
 }
 export function readReturn(value: unknown, context: ReturnIdentity) {

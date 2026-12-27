@@ -1,0 +1,8 @@
+{
+  "name": "youleap-pos-unified-preview",
+  "productName": "Youleap POS Unified Preview",
+  "version": "1.0.2",
+  "main": "main.cjs",
+  "private": true,
+  "description": "Youleap POS Windows x64 simulation shell"
+}

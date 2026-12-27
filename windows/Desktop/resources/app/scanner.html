@@ -1,0 +1,82 @@
+<!doctype html><html lang="he" dir="rtl"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>בדיקת סורק | Youleap POS</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f6f6;color:#13313e;font:17px/1.48 Arial,sans-serif}
+main{width:min(960px,94%);margin:auto;padding:18px 0 34px} header,section,.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{padding-bottom:14px;border-bottom:1px solid #c6d6d6;font-size:15px;color:#146556}header b{font:700 18px Arial;color:#163442}
+h1{margin:18px 0 4px;font-size:clamp(27px,4vw,37px);letter-spacing:-.7px} h2{margin:0;font-size:21px} p{margin:5px 0 13px}
+button,input{font:inherit;color:inherit}button{background:white;border:1px solid #a9c2c5;border-radius:9px;cursor:pointer;min-height:42px;padding:6px 15px;font-weight:bold}button:hover{background:#e0efef}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:15px;margin:16px 0}
+article,section{background:white;border:1px solid #d2dfdf;padding:20px;border-radius:18px;min-width:0}
+article{text-align:center;padding:16px 0 10px}article b{font-size:17px}svg{background:white;display:block;margin:13px auto 5px;width:100%;max-width:440px}
+code{direction:ltr;display:block;font:700 19px/1.7 monospace;letter-spacing:2px}
+section{display:block;margin:16px 0}input{width:100%;padding:11px;border:2px solid #8aa7ab;border-radius:10px;font:21px/1.3 monospace;text-align:center;direction:ltr;outline-color:#116757}
+#result{margin:12px 0 0;border-radius:9px;background:#eaf2fa;color:#133e60;padding:12px 15px}
+#result[data-state="fail"]{background:#fff0dc;color:#873409}#result[data-state="pass"]{background:#daefe8;color:#085542}
+aside{color:#405a64;font-size:16px}summary{cursor:pointer;font-weight:bold;padding:8px 0}li{margin:5px 0}
+@media(max-width:650px){main{width:93%}.cards{grid-template-columns:1fr}section{padding:13px}article{padding:10px 0}article svg{max-width:340px}.bar{gap:6px}h2{font-size:19px}button{font-size:15px}article b{font-size:16px}}
+@media print{main{width:100%}header,section,aside,button,main>p{display:none}body{background:white}.cards{display:block}article{border:0;break-inside:avoid;margin:8mm 0}svg{width:95mm}h1{text-align:center;font-size:22px}}
+</style></head><body><main>
+<header><b dir="ltr">Youleap &nbsp; / &nbsp; POS</b><span>בדיקה מקומית · ללא חיוב</span></header>
+<div class="bar"><h1>בדיקת סורק ברקוד</h1><button id="print">הדפסת הברקודים</button></div>
+<p>הציגו את הברקודים בטלפון או הדפיסו על נייר. במכשיר שבו עובדים על סל המכירה פתחו את הדף הזה בדפדפן ולחצו על שדה הבדיקה. השאירו את מסוף האשראי במצב המתנה.</p>
+<div class="cards">
+<article id="numeric"><b>1 &nbsp;·&nbsp; סרקו פעמיים בלחיצות נפרדות</b><svg viewBox="0 0 107 38" role="img" aria-label="Code 128 00123456" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="white"/><rect x="14" width="2" height="38"/><rect x="17" width="1" height="38"/><rect x="20" width="3" height="38"/><rect x="25" width="2" height="38"/><rect x="28" width="2" height="38"/><rect x="32" width="2" height="38"/><rect x="36" width="1" height="38"/><rect x="38" width="2" height="38"/><rect x="42" width="3" height="38"/><rect x="47" width="1" height="38"/><rect x="51" width="1" height="38"/><rect x="53" width="2" height="38"/><rect x="58" width="3" height="38"/><rect x="64" width="1" height="38"/><rect x="66" width="2" height="38"/><rect x="69" width="1" height="38"/><rect x="71" width="2" height="38"/><rect x="76" width="3" height="38"/><rect x="80" width="2" height="38"/><rect x="85" width="3" height="38"/><rect x="89" width="1" height="38"/><rect x="91" width="2" height="38"/></svg><code>00123456</code></article>
+<article id="mixed"><b>2 &nbsp;·&nbsp; סרקו פעם אחת</b><svg viewBox="0 0 184 38" role="img" aria-label="Code 128 POS-SYN-001" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="white"/><rect x="14" width="2" height="38"/><rect x="17" width="1" height="38"/><rect x="20" width="1" height="38"/><rect x="25" width="3" height="38"/><rect x="29" width="3" height="38"/><rect x="33" width="2" height="38"/><rect x="36" width="1" height="38"/><rect x="40" width="3" height="38"/><rect x="44" width="2" height="38"/><rect x="47" width="2" height="38"/><rect x="50" width="3" height="38"/><rect x="54" width="1" height="38"/><rect x="58" width="1" height="38"/><rect x="61" width="2" height="38"/><rect x="64" width="3" height="38"/><rect x="69" width="2" height="38"/><rect x="72" width="3" height="38"/><rect x="76" width="1" height="38"/><rect x="80" width="3" height="38"/><rect x="84" width="2" height="38"/><rect x="87" width="1" height="38"/><rect x="91" width="1" height="38"/><rect x="93" width="3" height="38"/><rect x="99" width="2" height="38"/><rect x="102" width="1" height="38"/><rect x="105" width="2" height="38"/><rect x="108" width="3" height="38"/><rect x="113" width="1" height="38"/><rect x="116" width="3" height="38"/><rect x="120" width="2" height="38"/><rect x="124" width="1" height="38"/><rect x="127" width="3" height="38"/><rect x="131" width="2" height="38"/><rect x="135" width="1" height="38"/><rect x="138" width="3" height="38"/><rect x="143" width="2" height="38"/><rect x="146" width="1" height="38"/><rect x="150" width="2" height="38"/><rect x="154" width="1" height="38"/><rect x="157" width="2" height="38"/><rect x="162" width="3" height="38"/><rect x="166" width="1" height="38"/><rect x="168" width="2" height="38"/></svg><code>POS-SYN-001</code></article>
+</div>
+<section>
+<div class="bar"><h2>קליטת הסריקות בקופה</h2><button id="again">התחלה מחדש</button></div>
+<p>המתינו לעדכון אחרי כל לחיצה. הסורק אמור לשלוח <bdi>Enter</bdi> בעצמו. השתמשו רק בשני ברקודי הבדיקה.</p>
+<label for="scan" hidden>שדה בדיקה לסורק</label>
+<input id="scan" type="text" inputmode="none" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="שדה הבדיקה" placeholder="לחצו כאן וסרקו" maxlength="64">
+<div id="result" role="status" aria-live="polite"></div>
+<noscript>הדפדפן חוסם את הבדיקה האוטומטית. סרקו לפתק ריק ובדקו את שלוש השורות בעצמכם.</noscript>
+</section>
+<aside>
+<details open><summary>אם הסריקה לא נקלטה</summary>
+<ul><li>נסו לסרוק מנייר או לסרוק מוצר לתוך פתק ריק בעמדה. סורקים מסוימים מתקשים לקרוא ממסך.</li>
+<li>אם יש צפצוף בלי טקסט, בדקו באיזה מכשיר נמצא הסמן ולאן הסורק מחובר. הדף בודק סורק שמתפקד כמקלדת. ייתכן שהסורק מוגדר לעבוד דרך אפליקציה ייעודית.</li>
+<li>אם קוד הספרות תקין אבל האותיות משתנות, בדקו את שפת המקלדת ואת מצב <bdi>Caps Lock</bdi>.</li>
+<li>אם אין דפדפן בעמדה, השתמשו בפתק ריק. צפויות שתי שורות עם <bdi>00123456</bdi> ושורה שלישית עם <bdi>POS-SYN-001</bdi>.</li></ul></details>
+הדף אינו שולח מידע או שומר היסטוריה. הוא בודק את הקלט בלבד. בדיקת קליטה בסל דורשת הפעלה נפרדת של הקופה בסביבת בדיקות.
+</aside></main>
+<script>
+'use strict';
+const field=document.getElementById('scan'),result=document.getElementById('result');
+let n,failed,timer;
+const expected=['00123456','00123456','POS-SYN-001'];
+function show(state,msg){result.dataset.state=state;result.textContent=msg}
+function reset(){clearTimeout(timer);n=0;failed=false;field.value='';show('ready','ממתינים לסריקה ראשונה של קוד הספרות.')}
+function fail(msg){clearTimeout(timer);field.value='';failed=true;show('fail',msg+' בדקו את החיבור וההגדרות ואז לחצו על התחלה מחדש.')}
+field.addEventListener('input',()=>{
+  clearTimeout(timer);
+  if(failed){field.value='';return}
+  if(n===3){fail('התקבל קלט נוסף אחרי שלוש הקריאות.');return}
+  if(!field.value){fail('הקלט נמחק לפני סוף הסריקה.');return}
+  show('typing','התקבל קלט. ממתינים לסיום השורה.');
+  timer=setTimeout(()=>fail('התקבל טקסט בלי Enter אוטומטי.'),1700);
+});
+field.addEventListener('keydown',e=>{
+  if(e.key!=='Enter'&&e.key!=='Tab')return;
+  if(e.key==='Tab'&&!field.value)return;
+  e.preventDefault();clearTimeout(timer);
+  if(failed){field.value='';return}
+  const s=field.value;field.value='';
+  if(e.key==='Tab')return fail('הסורק שלח Tab במקום Enter.');
+  if(!s||n===3)return fail('התקבלה שורה ריקה או קריאה נוספת. בדקו אם הסורק משדר פעמיים.');
+  if(n===2 && /^--00[12]$/.test(s))return fail('נקלטו רק מקפים וספרות. ודאו שהסורק שולח גם אותיות.');
+  if(n===2 && /[א-ת]/.test(s))return fail('התקבלו אותיות בעברית. עברו לפריסת אנגלית במחשב המחובר לסורק.');
+  if(n===2 && s.toUpperCase()==='POS-SYN-002')return fail('נסרקה תווית הבקרה 002. כאן צריך את תווית המוצר 001.');
+  if(n===2 && s.toUpperCase()===expected[n] && s!==expected[n])return fail('נקלטו אותיות קטנות. בדקו את מצב Caps Lock ואת הגדרות האותיות בסורק.');
+  if(s!==expected[n])return fail(s==='123456'?'שני האפסים בתחילת המספר חסרים.':n===2&&s===expected[0]?'קוד הספרות נקלט יותר מפעמיים.':'הערך שונה מהקוד הצפוי. בדקו את סדר הסריקה ואת שפת המקלדת.');
+  n++;
+  if(n===1)show('next','1 מתוך 3 · האפסים נשמרו. סרקו שוב את קוד הספרות.');
+  if(n===2)show('next','2 מתוך 3 · אם לחצתם רק פעם אחת, יש כפילות. אם לחצתם פעמיים, סרקו כעת את קוד האותיות.');
+  if(n===3)show('pass','3 מתוך 3 · כל הערכים וסיומי השורה תקינים. ודאו שביצעתם בדיוק שלוש לחיצות.');
+});
+field.addEventListener('paste',e=>{e.preventDefault();fail('הדבקת טקסט אינה בודקת את הסורק.')});
+document.getElementById('again').onclick=()=>{reset();field.focus()};
+document.getElementById('print').onclick=()=>window.print();reset();
+</script></body></html>
