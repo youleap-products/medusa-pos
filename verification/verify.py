@@ -14,6 +14,7 @@ import sys
 ROOT = Path(__file__).resolve().parent
 SOURCE = ROOT.parent
 SHELL = ROOT.parent/'windows'
+BLOCKED_EXIT = 75  # a missing prerequisite, as opposed to an application failure
 NODE_GROUPS = {
     'practice': ['practice/gateway/catalog-bridge.test.cjs', 'practice/manager.test.cjs',
                  'practice/medusa/imported.test.cjs', 'practice/medusa/site.test.cjs',
@@ -58,7 +59,7 @@ def launch(group, command, cwd, out, timeout=60, default='passed_fixture'):
         with log.open('w') as output:
             process=subprocess.run(command,cwd=cwd,env=environment,stdout=output,
                                    stderr=subprocess.STDOUT,timeout=timeout,check=False)
-        result=default if process.returncode==0 else 'failed'
+        result={0:default,BLOCKED_EXIT:'blocked'}.get(process.returncode,'failed')
         rc=process.returncode
     except (OSError,subprocess.TimeoutExpired) as error:
         with log.open('a') as output: output.write(type(error).__name__+'\n')

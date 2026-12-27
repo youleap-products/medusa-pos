@@ -8,18 +8,30 @@ host_port=$POS_PREVIEW_PORT
 api_port=19972
 fixture_port=19973
 export POS_PRACTICE_PORT=$api_port POS_FIXTURE_PORT=$fixture_port
+# 75 marks a missing prerequisite. verify.py reports it as blocked, not as a POS failure.
+blocked(){ printf 'BLOCKED: %s\n' "$1" >&2; exit 75; }
+for tool in ss docker curl node python3; do
+  command -v "$tool" >/dev/null || blocked "$tool is not installed"
+done
+export POS_CHROMIUM=${POS_CHROMIUM:-/usr/bin/chromium}
+[[ -x "$POS_CHROMIUM" ]] || blocked "Chromium was not found at $POS_CHROMIUM"
+python3 -c 'import playwright' 2>/dev/null || blocked 'Python Playwright is not installed'
+docker image inspect youleap-pos-practice:local >/dev/null 2>&1 || blocked 'The youleap-pos-practice:local image is not available'
 cd "$root/../practice/gateway"
-[[ -f ../../dist/index.html ]] || { echo 'Missing training Web export'; exit 1; }
+[[ -f ../../dist/index.html ]] || blocked 'Missing training Web export'
+[[ ! -e transfer ]] || blocked 'practice/gateway/transfer already exists and was preserved'
 name="youleap-verification-$$"
 for port in "$host_port" "$api_port" "$fixture_port"; do
   if [[ -n $(ss -H -ltn "sport = :$port") ]]; then
-    printf 'Reserved verification port %s is in use. Existing services were preserved.\n' "$port" >&2
-    exit 1
+    blocked "Reserved verification port $port is in use. Existing services were preserved"
   fi
 done
-command -v ss >/dev/null
+mkdir -p "$evidence/tmp"
+# Chromium keeps a UNIX socket in its profile, so a deep checkout path exceeds the 107 character limit.
+browser_tmp=$(mktemp -d /tmp/pos-qa.XXXXXX)
 mkdir transfer
-browser_tmp=$(mktemp -d "$evidence/tmp/browser.XXXXXXXX")
+# The container writes its synthetic seed as UID 1000.
+[[ $(id -u) != 0 ]] || chown 1000:1000 transfer
 fixture_pid=
 gateway_pid=
 owns_container=0
